@@ -1,0 +1,30 @@
+import { z } from 'zod';
+
+export const searchSlotsSchema = z.object({
+  body: z.object({
+    counselorId: z.string(),
+    from: z.string().datetime(),
+    to: z.string().datetime(),
+    slotSizeMin: z.coerce.number().min(15).max(180).optional()
+  })
+});
+
+export const createBookingSchema = z.object({
+  body: z.object({
+    counselorId: z.string(),
+    serviceId: z.string(),
+    start: z.string().datetime(),
+    end: z.string().datetime(),
+    timezone: z.string().default('UTC')
+  })
+});
+
+export const idParamSchema = z.object({
+  params: z.object({ id: z.string() })
+});
+
+export const listMyBookingsSchema = z.object({
+  query: z.object({
+    role: z.enum(['student', 'counselor']).optional()
+  })
+});
