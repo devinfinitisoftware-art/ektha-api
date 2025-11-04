@@ -14,6 +14,7 @@ import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
 import apiRouter from './routes/index.js';
 import { errorHandler } from './middleware/error.js';
+import './subscribers/notifications.subscriber.js';
 
 
 const app = express();

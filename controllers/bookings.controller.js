@@ -59,3 +59,9 @@ export async function cancel(req, res) {
   const out = await cancelBooking(req.params.id);
   res.json(out);
 }
+
+export async function getById(req, res) {
+  const b = await Booking.findById(req.params.id).lean();
+  if (!b) return res.status(404).json({ error: 'NOT_FOUND' });
+  res.json(b);
+}

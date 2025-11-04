@@ -22,6 +22,7 @@ const ServiceSchema = new Schema(
 
     // Rating aggregates (updated by reviews module later)
     ratingAvg: { type: Number, min: 0, max: 5, default: 0, index: true },
+    ratingSum: { type: Number, default: 0 },
     ratingCount: { type: Number, min: 0, default: 0 },
 
     // Visibility & moderation

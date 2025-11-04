@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>New booking confirmed</title>
+    <style>
+      body { background:#f6f8fb; margin:0; padding:24px; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif; color:#0f172a; }
+      .container { max-width:560px; margin:0 auto; background:#ffffff; border-radius:12px; padding:32px; box-shadow:0 2px 8px rgba(0,0,0,0.06); }
+      .brand { font-weight:600; font-size:18px; color:#111827; }
+      h1 { font-size:20px; margin:0 0 12px; }
+      p { line-height:1.6; margin:8px 0; color:#374151; }
+      .btn { display:inline-block; background:#0ea5e9; color:#fff !important; padding:12px 18px; border-radius:8px; text-decoration:none; font-weight:600; }
+      .muted { color:#6b7280; font-size:12px; }
+      .details { background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:12px 14px; margin:14px 0; }
+      .row { margin:4px 0; }
+      .label { color:#6b7280; display:inline-block; min-width:96px; }
+      .footer { margin-top:24px; border-top:1px solid #e5e7eb; padding-top:16px; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="brand">{{productName}}</div>
+      <h1>New booking confirmed</h1>
+      <p>Hi {{counselorName}},</p>
+      <p>
+        You have a new session booked with <strong>{{studentName}}</strong>.
+      </p>
+      <div class="details">
+        <div class="row"><span class="label">Date</span> <strong>{{dateUTC}}</strong></div>
+        <div class="row"><span class="label">Time</span> <strong>{{startTimeUTC}} – {{endTimeUTC}} UTC</strong></div>
+      </div>
+      <p style="margin:20px 0">
+        <a class="btn" href="{{startUrl}}" target="_blank" rel="noopener">Start Session</a>
+      </p>
+      <p class="muted">Times are shown in UTC.</p>
+      <div class="footer">
+        <p class="muted">Please join a few minutes early to ensure everything works.</p>
+        <p class="muted">&copy; {{year}} {{productName}}. Need help? Contact {{supportEmail}}.</p>
+      </div>
+    </div>
+  </body>
+  </html>
+

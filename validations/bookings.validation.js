@@ -20,7 +20,11 @@ export const createBookingSchema = z.object({
 });
 
 export const idParamSchema = z.object({
-  params: z.object({ id: z.string() })
+  params: z.object({
+    id: z
+      .string()
+      .regex(/^[0-9a-fA-F]{24}$/, 'Invalid id: must be 24-hex ObjectId'),
+  }),
 });
 
 export const listMyBookingsSchema = z.object({

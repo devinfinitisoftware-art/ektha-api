@@ -19,6 +19,11 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   EMAIL_FROM: z.string().default("Ektaa <no-reply@example.com>"),
+  // Zoom OAuth (Account-Level) credentials
+  ZOOM_ACCOUNT_ID: z.string().optional(),
+  ZOOM_CLIENT_ID: z.string().optional(),
+  ZOOM_CLIENT_SECRET: z.string().optional(),
+  ZOOM_DEFAULT_HOST_EMAIL: z.string().optional(),
 });
 
 export const env = schema.parse(process.env);

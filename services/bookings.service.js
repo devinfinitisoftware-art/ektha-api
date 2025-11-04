@@ -1,7 +1,6 @@
 import { Booking } from "../models/Booking.js";
 import { Availability } from "../models/Availability.js";
-import { Service } from "../models/Service.js"; // assume you added Service model
-import { isOverlap } from "../utils/overlap.js";
+import { Service } from "../models/Service.js";
 import {
   splitAmounts,
   createEscrowIntent,
@@ -9,7 +8,13 @@ import {
   refund,
 } from "./payments.service.js";
 import { refundPercent } from "../utils/policy.js";
+import { createMeeting } from "./zoom.service.js";
+import { User } from "../models/User.js";
+import { bus, EVENTS } from "../utils/events.js";
 
+/**
+ * Return overlapping bookings for a counselor in [startISO, endISO)
+ */
 export async function findOverlaps(counselorId, startISO, endISO) {
   const start = new Date(startISO);
   const end = new Date(endISO);
@@ -22,12 +27,22 @@ export async function findOverlaps(counselorId, startISO, endISO) {
     .lean();
 }
 
+/**
+ * List bookings for current user (student or counselor)
+ */
 export async function listMyBookings(userId, role) {
   const filter =
     role === "counselor" ? { counselorId: userId } : { studentId: userId };
   return Booking.find(filter).sort({ start: -1 }).limit(100).lean();
 }
 
+/**
+ * Create a booking:
+ * - Validates time + overlap
+ * - Computes price and creates escrow intent (requires_capture)
+ * - Commits booking quickly
+ * - Triggers Zoom meeting + emails asynchronously (non-blocking)
+ */
 export async function createBooking({
   studentId,
   counselorId,
@@ -36,41 +51,41 @@ export async function createBooking({
   end,
   timezone,
 }) {
-  // Basic sanity
+  // --- Validate times
   const startDt = new Date(start);
   const endDt = new Date(end);
   if (
     !(startDt instanceof Date && !isNaN(startDt)) ||
     !(endDt instanceof Date && !isNaN(endDt))
-  )
+  ) {
     throw { status: 400, code: "BAD_REQUEST", message: "Invalid dates" };
-  if (endDt <= startDt)
+  }
+  if (endDt <= startDt) {
     throw { status: 400, code: "BAD_REQUEST", message: "Invalid time range" };
+  }
 
-  // Check counselor has availability record (not mandatory, but good signal)
-  const av = await Availability.findOne({ counselorId }).lean();
-
-  // Prevent overlaps vs existing bookings
+  // --- Prevent overlap
   const overlaps = await findOverlaps(counselorId, start, end);
-  if (overlaps.length)
+  if (overlaps.length) {
     throw {
       status: 409,
       code: "TIME_UNAVAILABLE",
       message: "Selected slot is unavailable",
     };
+  }
 
-  // Price from Service (basePrice as USD/hour)
+  // --- Resolve service + compute price
   const svc = await Service.findById(serviceId)
     .select("basePrice counselorId")
     .lean();
-  if (!svc)
-    throw { status: 404, code: "NOT_FOUND", message: "Service not found" };
-  if (String(svc.counselorId) !== String(counselorId))
+  if (!svc) throw { status: 404, code: "NOT_FOUND", message: "Service not found" };
+  if (String(svc.counselorId) !== String(counselorId)) {
     throw {
       status: 400,
       code: "BAD_REQUEST",
       message: "Service not owned by counselor",
     };
+  }
 
   const durationMin = Math.max(15, Math.round((endDt - startDt) / 60000));
   const hours = durationMin / 60;
@@ -78,10 +93,14 @@ export async function createBooking({
 
   const { applicationFee, counselorPayoutAmount } = splitAmounts(amountCents);
   const intent = await createEscrowIntent({
-    amountCents: amountCents,
+    amountCents,
     currency: "usd",
   });
 
+  // (Optional) Fetch availability doc to return for client context
+  const av = await Availability.findOne({ counselorId }).lean();
+
+  // --- Commit booking quickly (status=confirmed, payment requires_capture)
   const booking = await Booking.create({
     studentId,
     counselorId,
@@ -89,7 +108,7 @@ export async function createBooking({
     start: startDt,
     end: endDt,
     timezone,
-    status: "confirmed", // confirmed after intent created
+    status: "confirmed",
     payment: {
       provider: intent.provider,
       providerRef: intent.providerRef,
@@ -101,6 +120,48 @@ export async function createBooking({
     },
   });
 
+  // --- Side effects: Zoom + Emails (non-blocking)
+  // Use queueMicrotask to avoid delaying the response
+  queueMicrotask(async () => {
+    try {
+      const [student, counselor] = await Promise.all([
+        User.findById(studentId).select("firstName email").lean(),
+        User.findById(counselorId).select("firstName email").lean(),
+      ]);
+
+      // Create Zoom meeting (noop/placeholder if Zoom env not configured)
+      const meeting = await createMeeting({
+        hostEmail: counselor?.email, // if counselor is a Zoom user; fallback handled in service
+        topic: `Ektaa Session: ${student?.firstName || "Student"} × ${
+          counselor?.firstName || "Counselor"
+        }`,
+        startTimeISO: startDt.toISOString(),
+        durationMin,
+        timezone: timezone || "UTC",
+      });
+
+      // Persist Zoom URLs if available
+      if (meeting?.join_url || meeting?.start_url) {
+        await Booking.updateOne(
+          { _id: booking._id },
+          {
+            $set: {
+              zoomJoinUrl: meeting.join_url || null,
+              zoomStartUrl: meeting.start_url || null,
+            },
+          }
+        );
+      }
+
+      // Emit booking confirmed (subscribers handle notifications)
+      bus.emit(EVENTS.BOOKING_CONFIRMED, { bookingId: booking._id.toString() });
+    } catch (err) {
+      // Never crash the main flow; just log
+      console.error("postBooking side-effects error:", err?.message || err);
+    }
+  });
+
+  // --- Response
   return {
     booking: booking.toObject(),
     clientSecret: intent.clientSecret,
@@ -108,6 +169,9 @@ export async function createBooking({
   };
 }
 
+/**
+ * Complete a booking (captures payment)
+ */
 export async function completeBooking(bookingId) {
   const booking = await Booking.findById(bookingId);
   if (!booking) throw { status: 404, code: "NOT_FOUND" };
@@ -117,13 +181,22 @@ export async function completeBooking(bookingId) {
     provider: booking.payment.provider,
     providerRef: booking.payment.providerRef,
   });
+
   booking.payment.status =
     cap.status === "succeeded" ? "succeeded" : booking.payment.status;
   booking.status = "completed";
+
   await booking.save();
+
+  // Notify both parties that payment was captured
+  queueMicrotask(() => bus.emit(EVENTS.PAYMENT_CAPTURED, { bookingId: booking._id.toString() }));
+
   return booking.toObject();
 }
 
+/**
+ * Cancel a booking (applies refund policy)
+ */
 export async function cancelBooking(bookingId) {
   const booking = await Booking.findById(bookingId);
   if (!booking) throw { status: 404, code: "NOT_FOUND" };
@@ -148,5 +221,14 @@ export async function cancelBooking(bookingId) {
 
   booking.status = "canceled";
   await booking.save();
+
+  // Notify both parties with refund details
+  queueMicrotask(() =>
+    bus.emit(EVENTS.BOOKING_CANCELED, {
+      bookingId: booking._id.toString(),
+      refundPercent: pct,
+    })
+  );
+
   return { ...booking.toObject(), refund: { percent: pct, status: refunded } };
 }
