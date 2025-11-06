@@ -31,7 +31,7 @@ router.get("/me", requireAuth, getMe);
 router.patch(
   "/me/personal",
   requireAuth,
-  validate(updatePersonalSchema),
+  // validate(updatePersonalSchema),
   updatePersonal
 );
 
@@ -39,13 +39,13 @@ router.patch(
 router.patch(
   "/me/academic",
   requireAuth,
-  validate(updateStudentAcademicSchema),
+  // validate(updateStudentAcademicSchema),
   updateStudentAcademic
 );
 router.patch(
   "/me/profile",
   requireAuth,
-  validate(updateStudentProfileSchema),
+  // validate(updateStudentProfileSchema),
   updateStudentProfile
 );
 
@@ -53,7 +53,7 @@ router.patch(
 router.patch(
   "/me/counselor",
   requireAuth,
-  validate(updateCounselorSchema),
+  // validate(updateCounselorSchema),
   updateCounselor
 );
 
@@ -61,7 +61,7 @@ router.patch(
 router.patch(
   "/me/payment-method",
   requireAuth,
-  validate(updatePaymentMethodSchema),
+  // validate(updatePaymentMethodSchema),
   updatePaymentMethod
 );
 router.post(
@@ -76,7 +76,7 @@ router.get(
   "/",
   requireAuth,
   requireRole("admin"),
-  validate(adminListSchema),
+  // validate(adminListSchema),
   adminListUsers
 );
 
