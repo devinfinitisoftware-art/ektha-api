@@ -152,14 +152,21 @@ const CounselorSchema = new Schema(
         default: "pending",
       },
       reviewedAt: Date,
+      reviewerId: { type: Schema.Types.ObjectId, ref: "User" },
+      reason: { type: String, trim: true, maxlength: 1000 },
     },
-    ratingCount: { type: Number, default: 0 }, 
+    ratingCount: { type: Number, default: 0 },
     ratingSum: { type: Number, default: 0 },
     ratingAvg: { type: Number, default: 0 },
   },
   { _id: false }
 );
 CounselorSchema.index({ subjects: 1, hourlyRate: 1 });
+CounselorSchema.index({
+  "verification.status": 1,
+  hourlyRate: 1,
+  ratingAvg: -1,
+});
 
 export const Counselor = User.discriminator("counselor", CounselorSchema);
 

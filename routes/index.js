@@ -9,6 +9,8 @@ import messagesRoutes from "./v1/messages.routes.js";
 import reviewsRoutes from "./v1/reviews.routes.js";
 import documentsRoutes from "./v1/documents.routes.js";
 import publicCounselorsRoutes from "./v1/public.counselors.routes.js";
+import counselorsSelfRoutes from "./v1/counselors.routes.js";
+import adminCounselorsRoutes from "./v1/admin.counselors.routes.js";
 
 const router = Router();
 router.use("/v1/auth", authRoutes);
@@ -21,5 +23,7 @@ router.use("/v1", messagesRoutes);
 router.use("/v1", reviewsRoutes);
 router.use("/v1", documentsRoutes);
 router.use("/v1/public", publicCounselorsRoutes);
+router.use("/v1/counselors", counselorsSelfRoutes);
+router.use("/v1/admin/counselors", adminCounselorsRoutes);
 
 export default router;
