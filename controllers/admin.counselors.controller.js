@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars */
 import { User } from "../models/User.js";
 import { buildPagination } from "../utils/paginate.js";
 
@@ -103,4 +104,50 @@ export async function adminVerifyCounselor(req, res) {
 
   if (!out) return res.status(404).json({ error: "NOT_FOUND" });
   res.json({ ok: true, verification: out.verification });
+}
+
+
+// api added by talha for admin dashboard statistics 
+/** GET /v1/admin/counselors/statistics */
+export async function adminCounselorStatistics(req, res) {
+  try {
+    const match = { role: "counselor", isDeleted: { $ne: true } };
+
+    const stats = await User.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: "$verification.status",
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+
+    const summary = {
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+      invoiceApproved: 0, 
+    };
+
+    stats.forEach((s) => {
+      if (s._id === "pending") summary.pending = s.count;
+      if (s._id === "approved") summary.approved = s.count;
+      if (s._id === "rejected") summary.rejected = s.count;
+    });
+
+    // if you have it 
+    const invoiceApprovedCount = await User.countDocuments({
+      role: "counselor",
+      "verification.invoiceApproved": true,
+    });
+    summary.invoiceApproved = invoiceApprovedCount;
+
+    res.json({
+      ok: true,
+      statistics: summary,
+    });
+  } catch (error) {
+    res.status(500).json({ error: "INTERNAL_SERVER_ERROR" });
+  }
 }

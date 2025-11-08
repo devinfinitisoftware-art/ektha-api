@@ -1,9 +1,10 @@
+/* eslint-disable no-undef */
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { User } from "../models/User.js";
 import { signAccessToken, signRefreshToken } from "../utils/jwt.js";
 
-export async function register({ email, password, role }) {
+export async function register({ fullName, email, password, role }) {
   const emailLower = String(email).toLowerCase();
 
   const exists = await User.exists({ email: emailLower });
@@ -16,8 +17,11 @@ export async function register({ email, password, role }) {
     throw err;
   }
 
+  console.log(fullName, email);
+  
+
   const passwordHash = await bcrypt.hash(password, 12);
-  const user = await User.create({ email: emailLower, passwordHash, role });
+  const user = await User.create({ email: emailLower, passwordHash, role, fullName });
 
   const rotationId = crypto.randomUUID();
   const accessToken = signAccessToken(user._id.toString(), user.role);

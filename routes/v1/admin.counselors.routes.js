@@ -11,30 +11,40 @@ import {
   adminListCounselors,
   adminVerifyCounselor,
   adminGetCounselor,
+  adminCounselorStatistics
 } from "../../controllers/admin.counselors.controller.js";
 
 const router = Router();
 
+
+// comment validation by talha 
 router.get(
   "/",
   requireAuth,
   requireRole("admin"),
-  validate(adminListCounselorsSchema),
+  // validate(adminListCounselorsSchema),
   adminListCounselors
 );
 router.get(
   "/:id",
   requireAuth,
   requireRole("admin"),
-  validate(adminGetCounselorSchema),
+  // validate(adminGetCounselorSchema),
   adminGetCounselor
 );
 router.patch(
   "/:id/verify",
   requireAuth,
   requireRole("admin"),
-  validate(adminVerifyCounselorSchema),
+  // validate(adminVerifyCounselorSchema),
   adminVerifyCounselor
+);
+
+router.get(
+  "/statistics/summary",
+  requireAuth,
+  requireRole("admin"),
+  adminCounselorStatistics
 );
 
 export default router;

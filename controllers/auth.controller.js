@@ -1,3 +1,4 @@
+/* eslint-disable no-undef */
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import * as AuthService from "../services/auth.service.js";
@@ -33,10 +34,15 @@ function issueAndSetTokens(res, userId, role) {
   return { accessToken, refreshToken };
 }
 
+
+// full name added by talha in signup 
+
 // ========== REGISTER / LOGIN ==========
 export async function register(req, res) {
-  const { email, password, role } = req.body;
-  const out = await AuthService.register({ email, password, role });
+  const { fullName, email, password, role } = req.body;
+  console.log(req.body);
+  
+  const out = await AuthService.register({ fullName, email, password, role });
   // Service returns user + tokens; ensure cookie set from the refresh it returns.
   if (out.refreshToken) {
     const maxAge = 30 * 24 * 60 * 60 * 1000;

@@ -3,6 +3,7 @@ import { z } from "zod";
 // === Auth core ===
 export const registerSchema = z.object({
   body: z.object({
+    fullName: z.string().min(1),
     email: z.string().email(),
     password: z.string().min(8),
     // Only students/counselors self-register; admins are created by ops

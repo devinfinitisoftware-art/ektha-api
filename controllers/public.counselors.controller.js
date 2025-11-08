@@ -110,21 +110,22 @@ export async function publicListCounselors(req, res) {
 export async function publicGetCounselor(req, res) {
   const { id } = req.params;
 
-  const projection = {
-    firstName: 1,
-    lastName: 1,
-    fullName: 1,
-    avatarUrl: 1,
-    bio: 1,
-    subjects: 1,
-    hourlyRate: 1,
-    ratingAvg: 1,
-    ratingCount: 1,
-    location: 1,
-    experienceYears: 1,
-    topPlacements: 1,
-    certifications: 1,
-  };
+  // remove the projection because its not needed here for now ----> by talha
+  // const projection = {
+  //   firstName: 1,
+  //   lastName: 1,
+  //   fullName: 1,
+  //   avatarUrl: 1,
+  //   bio: 1,
+  //   subjects: 1,
+  //   hourlyRate: 1,
+  //   ratingAvg: 1,
+  //   ratingCount: 1,
+  //   location: 1,
+  //   experienceYears: 1,
+  //   topPlacements: 1,
+  //   certifications: 1,
+  // };
 
   const counselor = await User.findOne(
     {
@@ -133,7 +134,7 @@ export async function publicGetCounselor(req, res) {
       isBlocked: { $ne: true },
       isDeleted: { $ne: true },
     },
-    projection,
+    null,
     { lean: true }
   );
 

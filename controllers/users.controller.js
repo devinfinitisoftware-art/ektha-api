@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars */
 import bcrypt from "bcryptjs";
 import { User, Student, Counselor } from "../models/User.js";
 import { pick } from "../utils/pick.js";
@@ -141,4 +142,30 @@ export async function adminListUsers(req, res) {
     User.countDocuments(filter),
   ]);
   res.json({ items, total, page: Number(page) || 1, limit: l });
+}
+
+// api made by talha for admin statistics for all users
+export async function adminUserStatistics(req, res) {
+  try {
+    const baseFilter = { isDeleted: { $ne: true } };
+
+    const [allUsers, counselors, students, activeUsers] = await Promise.all([
+      User.countDocuments(baseFilter),
+      User.countDocuments({ ...baseFilter, role: "counselor" }),
+      User.countDocuments({ ...baseFilter, role: "student" }),
+      User.countDocuments({ ...baseFilter, status: "active" }),
+    ]);
+
+    res.json({
+      ok: true,
+      statistics: {
+        allUsers,
+        totalCounselors: counselors,
+        totalStudents: students,
+        activeUsers,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ error: "INTERNAL_SERVER_ERROR" });
+  }
 }

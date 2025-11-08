@@ -22,6 +22,7 @@ import {
   changePassword,
   updateCounselor,
   adminListUsers,
+  adminUserStatistics
 } from "../../controllers/users.controller.js";
 
 const router = Router();
@@ -78,6 +79,13 @@ router.get(
   requireRole("admin"),
   // validate(adminListSchema),
   adminListUsers
+);
+
+router.get(
+  "/statistics/summary",
+  requireAuth,
+  requireRole("admin"),
+  adminUserStatistics
 );
 
 export default router;

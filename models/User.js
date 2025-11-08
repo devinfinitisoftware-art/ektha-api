@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 const { Schema } = mongoose;
 const discriminatorKey = "role";
 
+
+// full name added in schema by talha
 const AddressSchema = new Schema(
   {
     line1: String,
@@ -31,18 +33,17 @@ const BaseUserSchema = new Schema(
     passwordHash: { type: String, required: true, select: false },
     firstName: String,
     lastName: String,
+    fullName: { type: String, index: true }, // ✅ stored full name
     phone: String,
     address: AddressSchema,
     backupEmail: String,
     twoFactorEnabled: { type: Boolean, default: false },
 
-    // default Stripe as requested
     paymentMethods: {
       type: [PaymentMethodSchema],
       default: [{ provider: "stripe", isDefault: true }],
     },
 
-    // discriminator key
     role: {
       type: String,
       required: true,
@@ -50,7 +51,6 @@ const BaseUserSchema = new Schema(
       index: true,
     },
 
-    // common flags
     status: {
       type: String,
       enum: ["active", "blocked", "pending"],
@@ -73,13 +73,26 @@ const BaseUserSchema = new Schema(
   }
 );
 
-// Helpful virtual
-BaseUserSchema.virtual("fullName").get(function () {
+//  Virtual still useful for fallback or auto-calculation
+BaseUserSchema.virtual("computedFullName").get(function () {
   return [this.firstName, this.lastName].filter(Boolean).join(" ");
 });
 
-// Text index for search (name/email + domain attrs)
-BaseUserSchema.index({ email: "text", firstName: "text", lastName: "text" });
+//  Middleware to auto-set fullName before save
+BaseUserSchema.pre("save", function (next) {
+  if (!this.fullName || this.isModified("firstName") || this.isModified("lastName")) {
+    this.fullName = [this.firstName, this.lastName].filter(Boolean).join(" ");
+  }
+  next();
+});
+
+// Text index for search (name/email)
+BaseUserSchema.index({
+  email: "text",
+  firstName: "text",
+  lastName: "text",
+  fullName: "text",
+});
 
 export const User = mongoose.model("User", BaseUserSchema);
 
@@ -87,18 +100,17 @@ export const User = mongoose.model("User", BaseUserSchema);
 const StudentSchema = new Schema(
   {
     personal: {
-      // mirror your UI labels
-      topColleges: [String], // Top 3 colleges (array of strings)
+      topColleges: [String],
       currentHighSchool: String,
-      extracurriculars: [String], // Enter activity
+      extracurriculars: [String],
       intendedMajor: String,
-      academicInterests: [String], // tags
+      academicInterests: [String],
     },
     academic: {
       gradeLevel: String,
-      gpa: Number, // 2.96
+      gpa: Number,
       apIbCourses: [String],
-      satActScores: String, // keep freeform for MVP
+      satActScores: String,
     },
     awards: [{ title: String, description: String, date: Date }],
     volunteerWork: [
@@ -139,9 +151,9 @@ const CounselorSchema = new Schema(
   {
     bio: String,
     degree: String,
-    subjects: [String], // “Subject they teach”
+    subjects: [String],
     hourlyRate: Number,
-    topPlacedColleges: [String], // top 5 placed students colleges
+    topPlacedColleges: [String],
     certificationsAwards: [String],
     specializedServices: [String],
     verification: {
@@ -161,6 +173,7 @@ const CounselorSchema = new Schema(
   },
   { _id: false }
 );
+
 CounselorSchema.index({ subjects: 1, hourlyRate: 1 });
 CounselorSchema.index({
   "verification.status": 1,
@@ -173,7 +186,7 @@ export const Counselor = User.discriminator("counselor", CounselorSchema);
 // ---------- Admin ----------
 const AdminSchema = new Schema(
   {
-    permissions: [{ type: String }], // e.g., 'users.read','users.write','payouts.read'
+    permissions: [{ type: String }],
   },
   { _id: false }
 );
