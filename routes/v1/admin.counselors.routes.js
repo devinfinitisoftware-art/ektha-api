@@ -11,7 +11,8 @@ import {
   adminListCounselors,
   adminVerifyCounselor,
   adminGetCounselor,
-  adminCounselorStatistics
+  adminCounselorStatistics,
+  adminPendingCounselorApprovals
 } from "../../controllers/admin.counselors.controller.js";
 
 const router = Router();
@@ -40,11 +41,19 @@ router.patch(
   adminVerifyCounselor
 );
 
+// apis added by talha
 router.get(
   "/statistics/summary",
   requireAuth,
   requireRole("admin"),
   adminCounselorStatistics
+);
+
+router.get(
+  "/statistics/pending-approvals",
+  requireAuth,
+  requireRole("admin"),
+  adminPendingCounselorApprovals
 );
 
 export default router;

@@ -1,11 +1,12 @@
+// models/Availability.js - FIXED
 import mongoose from 'mongoose';
 const { Schema } = mongoose;
 
-// Weekly recurring availability per counselor.
-// Times are minutes since midnight (UTC) for compact comparisons.
+
+// change max to 7 for dow ---> by talha 
 const WeeklySlotSchema = new Schema(
   {
-    dow: { type: Number, min: 0, max: 6, required: true }, // 0=Sun
+    dow: { type: Number, min: 1, max: 7, required: true }, // 1=Monday, 7=Sunday
     startMin: { type: Number, min: 0, max: 1439, required: true },
     endMin: { type: Number, min: 1, max: 1440, required: true },
     tz: { type: String, default: 'UTC' }
