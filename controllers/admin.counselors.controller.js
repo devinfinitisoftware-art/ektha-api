@@ -1,3 +1,4 @@
+/* eslint-disable no-undef */
 /* eslint-disable no-unused-vars */
 import { User } from "../models/User.js";
 import { buildPagination } from "../utils/paginate.js";
@@ -148,6 +149,126 @@ export async function adminCounselorStatistics(req, res) {
       statistics: summary,
     });
   } catch (error) {
+    res.status(500).json({ error: "INTERNAL_SERVER_ERROR" });
+  }
+}
+
+// api added by talha
+/** GET /v1/admin/counselors/pending-approvals */
+export async function adminPendingCounselorApprovals(req, res) {
+  try {
+    const { page = 1, limit = 10, q } = req.query;
+    const { skip, limit: l } = buildPagination({ page, limit });
+
+    // Base filter for counselors with pending verification
+    const filter = { 
+      role: "counselor", 
+      isDeleted: { $ne: true },
+      "verification.status": "pending"
+    };
+
+    // Search filter
+    if (q) {
+      const rx = new RegExp(q, "i");
+      filter.$or = [
+        { firstName: rx },
+        { lastName: rx },
+        { fullName: rx },
+        { email: rx },
+        { degree: rx },
+      ];
+    }
+
+    // Projection for the data needed in the pending approvals table
+    const projection = {
+      _id: 1,
+      firstName: 1,
+      lastName: 1,
+      fullName: 1,
+      email: 1,
+      degree: 1,
+      subjects: 1,
+      hourlyRate: 1,
+      "verification.status": 1,
+      "verification.docs": 1,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    const [items, total] = await Promise.all([
+      User.find(filter, projection, { lean: true })
+        .collation({ locale: "en", strength: 2 })
+        .sort({ createdAt: -1 }) // Show most recent first
+        .skip(skip)
+        .limit(l)
+        .exec(),
+      User.countDocuments(filter)
+    ]);
+
+    // Transform the data to match your frontend structure
+    const transformedItems = items.map(counselor => {
+      // Calculate profile completion status
+      const hasDegree = !!counselor.degree;
+      const hasSubjects = counselor.subjects && counselor.subjects.length > 0;
+      const hasHourlyRate = !!counselor.hourlyRate;
+      const hasVerificationDocs = counselor.verification?.docs && 
+        counselor.verification.docs.some(doc => doc.status === "uploaded");
+      
+      const isProfileComplete = hasDegree && hasSubjects && hasHourlyRate && hasVerificationDocs;
+      
+      // Generate user initials for avatar
+      const initials = counselor.firstName && counselor.lastName 
+        ? `${counselor.firstName[0]}${counselor.lastName[0]}`.toUpperCase()
+        : 'US';
+      
+      // Format date relative to now
+      const formatRelativeTime = (date) => {
+        const now = new Date();
+        const diffMs = now - new Date(date);
+        const diffMins = Math.floor(diffMs / (1000 * 60));
+        const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+        const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+        
+        if (diffMins < 1) return 'Just now';
+        if (diffMins < 60) return `${diffMins} minute${diffMins > 1 ? 's' : ''} ago`;
+        if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
+        if (diffDays === 1) return 'Yesterday';
+        if (diffDays < 7) return `${diffDays} days ago`;
+        
+        return new Date(date).toLocaleDateString('en-US', { 
+          month: 'short', 
+          day: 'numeric', 
+          year: 'numeric' 
+        });
+      };
+
+      return {
+        id: `#CM${counselor._id.toString().slice(-4).toUpperCase()}`,
+        userId: counselor._id,
+        user: counselor.fullName || `${counselor.firstName} ${counselor.lastName}`,
+        email: counselor.email,
+        profile: isProfileComplete ? 'Complete' : 'Un Completed',
+        date: formatRelativeTime(counselor.createdAt),
+        status: 'Pending',
+        avatar: initials,
+        degree: counselor.degree,
+        subjects: counselor.subjects,
+        hourlyRate: counselor.hourlyRate,
+        verificationDocs: counselor.verification?.docs || [],
+        createdAt: counselor.createdAt
+      };
+    });
+
+    res.json({
+      items: transformedItems,
+      total,
+      page: Number(page),
+      limit: l,
+      hasMore: skip + l < total
+    });
+
+  } catch (error) {
+    console.error('Error fetching pending approvals:', error);
     res.status(500).json({ error: "INTERNAL_SERVER_ERROR" });
   }
 }

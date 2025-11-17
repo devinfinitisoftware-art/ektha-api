@@ -14,6 +14,13 @@ export async function getForCounselor(req, res) {
   res.json(out);
 }
 
+// counselor can check his avaibility in his own dashboard - private -----> by talha 
+export async function getMine(req, res) {
+  if (req.user.role !== 'counselor') return res.status(403).json({ error: 'FORBIDDEN' });
+  const out = await getAvailability(req.user._id);
+  res.json(out);
+}
+
 // Optional helper: preview generated slots for a counselor (no booking writes)
 export async function previewSlots(req, res) {
   const counselorId = req.params.id;

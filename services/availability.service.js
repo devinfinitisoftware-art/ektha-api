@@ -5,6 +5,8 @@ import { validateWeekly } from "../utils/schedule.js";
  * Generate candidate slots from weekly rules within [fromISO, toISO),
  * stepping by slotSizeMin. All dates are UTC ISO strings.
  */
+
+// update dow max to 7 ---> by talha
 export function generateSlots(weekly = [], slotSizeMin = 60, fromISO, toISO) {
   const from = new Date(fromISO);
   const to = new Date(toISO);
@@ -12,11 +14,13 @@ export function generateSlots(weekly = [], slotSizeMin = 60, fromISO, toISO) {
   const out = [];
 
   for (let d = new Date(from); d < to; d = new Date(d.getTime() + 24 * 60 * 60 * 1000)) {
-    const dow = d.getUTCDay();
-    const rules = weekly.filter((w) => w.dow === dow);
+    // Convert JavaScript getDay() (0=Sun,6=Sat) to our DOW (1=Mon,7=Sun)
+    const jsDow = d.getUTCDay(); // 0=Sunday, 6=Saturday
+    const ourDow = jsDow === 0 ? 7 : jsDow; // Convert to 1=Mon, 7=Sun
+    
+    const rules = weekly.filter((w) => w.dow === ourDow);
     if (!rules.length) continue;
 
-    // 00:00 UTC for that day
     const dayStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0, 0);
 
     for (const r of rules) {

@@ -10,6 +10,7 @@ import {
   upsertMine,
   getForCounselor,
   previewSlots,
+  getMine,
 } from "../../controllers/availability.controller.js";
 
 const router = Router();
@@ -19,15 +20,24 @@ router.patch(
   "/me",
   requireAuth,
   requireRole("counselor"),
-  validate(upsertAvailabilitySchema),
+  // validate(upsertAvailabilitySchema),
   upsertMine
+);
+
+// api added by talha
+router.get(
+  "/get-my-availability",
+  requireAuth,
+  requireRole("counselor"),
+  // validate(getCounselorAvailabilitySchema),
+  getMine
 );
 
 // Public (authed) read: retrieve counselor availability (for building calendar UI)
 router.get(
   "/counselor/:id",
   requireAuth,
-  validate(getCounselorAvailabilitySchema),
+  // validate(getCounselorAvailabilitySchema),
   getForCounselor
 );
 
@@ -35,7 +45,7 @@ router.get(
 router.get(
   "/counselor/:id/preview",
   requireAuth,
-  validate(getCounselorAvailabilitySchema),
+  // validate(getCounselorAvailabilitySchema),
   previewSlots
 );
 
