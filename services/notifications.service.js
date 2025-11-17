@@ -28,7 +28,7 @@ export const Notifications = {
         counselorName: counselor?.firstName,
         startISO: booking.start,
         endISO: booking.end,
-        joinUrl: booking.zoomJoinUrl || "#",
+        joinUrl: booking.meetingJoinUrl || "#",
       });
       await sendMail({
         to: student.email,
@@ -44,7 +44,7 @@ export const Notifications = {
         studentName: student?.firstName,
         startISO: booking.start,
         endISO: booking.end,
-        startUrl: booking.zoomStartUrl || "#",
+        joinUrl: booking.meetingJoinUrl || "#",
       });
       await sendMail({
         to: counselor.email,

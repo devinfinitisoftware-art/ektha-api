@@ -49,6 +49,16 @@ const BookingSchema = new Schema(
         default: "requires_capture",
       },
     },
+
+    meetingProvider: {
+      type: String,
+      enum: ["google_meet", "none"],
+      default: "none",
+      index: true,
+    },
+    meetingJoinUrl: { type: String },
+    meetingEventId: { type: String }, 
+    calendarOrganizerEmail: { type: String },
   },
   { timestamps: true, versionKey: false }
 );

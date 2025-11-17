@@ -19,11 +19,10 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   EMAIL_FROM: z.string().default("Ektaa <no-reply@example.com>"),
-  // Zoom OAuth (Account-Level) credentials
-  ZOOM_ACCOUNT_ID: z.string().optional(),
-  ZOOM_CLIENT_ID: z.string().optional(),
-  ZOOM_CLIENT_SECRET: z.string().optional(),
-  ZOOM_DEFAULT_HOST_EMAIL: z.string().optional(),
+  // --- Google Meet via Calendar API ---
+  GOOGLE_SA_EMAIL: z.string().optional(),
+  GOOGLE_SA_PRIVATE_KEY: z.string().optional(),
+  GOOGLE_WORKSPACE_IMPERSONATE: z.string().optional(),
 });
 
 export const env = schema.parse(process.env);

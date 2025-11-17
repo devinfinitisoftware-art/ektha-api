@@ -1,7 +1,7 @@
 import { bus, EVENTS } from "../utils/events.js";
 import { Notifications } from "../services/notifications.service.js";
 
-// Booking confirmed (after Zoom links saved)
+// Booking confirmed (after meeting link saved)
 bus.on(EVENTS.BOOKING_CONFIRMED, async ({ bookingId }) => {
   await Notifications.bookingConfirmed(bookingId);
 });

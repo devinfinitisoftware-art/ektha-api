@@ -8,7 +8,7 @@ import {
   refund,
 } from "./payments.service.js";
 import { refundPercent } from "../utils/policy.js";
-import { createMeeting } from "./zoom.service.js";
+import { createMeetEvent } from "./meet.service.js";
 import { User } from "../models/User.js";
 import { bus, EVENTS } from "../utils/events.js";
 
@@ -41,7 +41,7 @@ export async function listMyBookings(userId, role) {
  * - Validates time + overlap
  * - Computes price and creates escrow intent (requires_capture)
  * - Commits booking quickly
- * - Triggers Zoom meeting + emails asynchronously (non-blocking)
+ * - Triggers Google Meet event + emails asynchronously (non-blocking)
  */
 export async function createBooking({
   studentId,
@@ -120,7 +120,7 @@ export async function createBooking({
     },
   });
 
-  // --- Side effects: Zoom + Emails (non-blocking)
+  // --- Side effects: Google Meet + Emails (non-blocking)
   // Use queueMicrotask to avoid delaying the response
   queueMicrotask(async () => {
     try {
@@ -129,25 +129,25 @@ export async function createBooking({
         User.findById(counselorId).select("firstName email").lean(),
       ]);
 
-      // Create Zoom meeting (noop/placeholder if Zoom env not configured)
-      const meeting = await createMeeting({
-        hostEmail: counselor?.email, // if counselor is a Zoom user; fallback handled in service
-        topic: `Ektaa Session: ${student?.firstName || "Student"} × ${
-          counselor?.firstName || "Counselor"
-        }`,
+      // Create Google Meet event (noop placeholder if not configured)
+      const meet = await createMeetEvent({
+        hostEmail: counselor?.email,
+        topic: `Ektaa Session: ${student?.firstName || "Student"} A- ${counselor?.firstName || "Counselor"}`,
         startTimeISO: startDt.toISOString(),
         durationMin,
         timezone: timezone || "UTC",
       });
 
-      // Persist Zoom URLs if available
-      if (meeting?.join_url || meeting?.start_url) {
+      // Persist meeting fields if available
+      if (meet?.join_url) {
         await Booking.updateOne(
           { _id: booking._id },
           {
             $set: {
-              zoomJoinUrl: meeting.join_url || null,
-              zoomStartUrl: meeting.start_url || null,
+              meetingProvider: "google_meet",
+              meetingJoinUrl: meet.join_url || null,
+              meetingEventId: meet.id || null,
+              calendarOrganizerEmail: meet.organizer || null,
             },
           }
         );

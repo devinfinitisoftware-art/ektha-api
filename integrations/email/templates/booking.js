@@ -9,12 +9,12 @@ export function bookingConfirmedStudent({ studentName, counselorName, startISO, 
       <li><strong>Start:</strong> ${new Date(startISO).toUTCString()}</li>
       <li><strong>End:</strong> ${new Date(endISO).toUTCString()}</li>
     </ul>
-    <p><a href="${joinUrl}" target="_blank" rel="noopener">Join Zoom Meeting</a></p>
+    <p><a href="${joinUrl}" target="_blank" rel="noopener">Join Session</a></p>
   `;
   return { subject: title, html: wrap(title, body) };
 }
 
-export function bookingConfirmedCounselor({ counselorName, studentName, startISO, endISO, startUrl }) {
+export function bookingConfirmedCounselor({ counselorName, studentName, startISO, endISO, joinUrl }) {
   const title = "New booking";
   const body = `
     <p>Hi ${counselorName || "Counselor"},</p>
@@ -23,7 +23,7 @@ export function bookingConfirmedCounselor({ counselorName, studentName, startISO
       <li><strong>Start:</strong> ${new Date(startISO).toUTCString()}</li>
       <li><strong>End:</strong> ${new Date(endISO).toUTCString()}</li>
     </ul>
-    <p><a href="${startUrl}" target="_blank" rel="noopener">Start Zoom Meeting</a></p>
+    <p><a href="${joinUrl}" target="_blank" rel="noopener">Join Session</a></p>
   `;
   return { subject: title, html: wrap(title, body) };
 }
