@@ -1,48 +1,86 @@
 import { google } from "googleapis";
 import { env } from "../../config/env.js";
+import { logger } from "../../utils/logger.js";
 
-const SCOPES = ["https://www.googleapis.com/auth/calendar"];
+export const SCOPES = ["https://www.googleapis.com/auth/calendar"];
 
-export function isGoogleMeetConfigured() {
-  return !!(
-    env.GOOGLE_SA_EMAIL &&
-    env.GOOGLE_SA_PRIVATE_KEY &&
-    env.GOOGLE_WORKSPACE_IMPERSONATE
-  );
+// ---- State helpers ----
+export function getGoogleMeetConfigState() {
+  const hasSaEmail = Boolean(env.GOOGLE_SA_EMAIL);
+  const hasPrivateKey = Boolean(env.GOOGLE_SA_PRIVATE_KEY);
+  const hasImpersonate = Boolean(env.GOOGLE_WORKSPACE_IMPERSONATE);
+
+  return {
+    hasSaEmail,
+    hasPrivateKey,
+    hasImpersonate,
+    isConfigured: hasSaEmail && hasPrivateKey && hasImpersonate,
+  };
 }
 
-function normalizePrivateKey(v = "") {
-  // Handle common .env pitfalls: surrounding quotes, escaped newlines, trailing commas
-  return String(v)
-    .replace(/^"([\s\S]*)"$/, "$1") // strip surrounding double quotes
-    .replace(/\\n/g, "\n") // expand \n to real newlines
-    .replace(/\r/g, "") // remove CR
-    .replace(/,\s*$/, "") // strip accidental trailing comma
+export function isGoogleMeetConfigured() {
+  return getGoogleMeetConfigState().isConfigured;
+}
+
+// ---- Key normalization ----
+function normalizePrivateKey(raw = "") {
+  return String(raw)
+    .replace(/^"([\s\S]*)"$/, "$1") // remove wrapping quotes
+    .replace(/\\n/g, "\n") // convert \n -> real newlines
+    .replace(/\r/g, "")
+    .replace(/,\s*$/, "") // remove trailing comma if somehow present
     .trim();
 }
 
+// ---- JWT client ----
 function getJwtClient() {
-  if (!isGoogleMeetConfigured()) return null;
+  const configState = getGoogleMeetConfigState();
+  if (!configState.isConfigured) return null;
 
   const key = normalizePrivateKey(env.GOOGLE_SA_PRIVATE_KEY);
+  if (!key) return null;
+
   const jwt = new google.auth.JWT({
     email: env.GOOGLE_SA_EMAIL,
     key,
     scopes: SCOPES,
     subject: env.GOOGLE_WORKSPACE_IMPERSONATE,
   });
+
   return jwt;
 }
 
+// ---- Calendar client ----
 export async function getCalendar() {
+  const configState = getGoogleMeetConfigState();
+  logger.debug(
+    { configState, scopes: SCOPES },
+    "Google Meet configuration state"
+  );
+
   const jwt = getJwtClient();
-  if (!jwt) return null;
-  try {
-    await jwt.authorize(); // ensures token ready
-  } catch (err) {
-    // Most common local error: invalid PEM formatting (ERR_OSSL_UNSUPPORTED)
-    // Return null so caller can use a noop fallback without leaking secrets
+  if (!jwt) {
+    logger.warn(
+      { configState, scopes: SCOPES },
+      "Google Meet disabled: missing service account configuration"
+    );
     return null;
   }
+
+  try {
+    await jwt.authorize();
+  } catch (err) {
+    logger.warn(
+      {
+        configState,
+        scopes: SCOPES,
+        error: err?.message,
+        code: err?.code,
+      },
+      "Google Meet JWT authorization failed"
+    );
+    return null;
+  }
+
   return google.calendar({ version: "v3", auth: jwt });
 }

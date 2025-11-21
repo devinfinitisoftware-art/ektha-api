@@ -20,7 +20,6 @@ router.patch(
   "/me",
   requireAuth,
   requireRole("counselor"),
-  // validate(upsertAvailabilitySchema),
   upsertMine
 );
 
@@ -29,7 +28,6 @@ router.get(
   "/get-my-availability",
   requireAuth,
   requireRole("counselor"),
-  // validate(getCounselorAvailabilitySchema),
   getMine
 );
 
@@ -37,7 +35,6 @@ router.get(
 router.get(
   "/counselor/:id",
   requireAuth,
-  // validate(getCounselorAvailabilitySchema),
   getForCounselor
 );
 
@@ -45,7 +42,6 @@ router.get(
 router.get(
   "/counselor/:id/preview",
   requireAuth,
-  // validate(getCounselorAvailabilitySchema),
   previewSlots
 );
 

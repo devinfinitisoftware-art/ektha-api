@@ -4,6 +4,12 @@ import { User, Student, Counselor } from "../models/User.js";
 import { pick } from "../utils/pick.js";
 import { buildPagination } from "../utils/paginate.js";
 
+// S3 helpers for avatar upload
+import path from "node:path";
+import { buildKey, putBuffer } from "../services/storage.service.js";
+
+
+
 // ---------- ME ----------
 export async function getMe(req, res) {
   const doc = await User.findById(req.user._id).lean();
@@ -26,6 +32,37 @@ export async function updatePersonal(req, res) {
     { new: true, lean: true }
   );
   res.json(doc);
+}
+
+export async function updateAvatar(req, res) {
+  const file = req.file;
+  if (!file) return res.status(400).json({ error: "NO_FILE" });
+
+  const userId = req.user._id.toString();
+  const ext = path.extname(file.originalname || "").replace(".", "");
+  const key = buildKey({ kind: "avatars", userId, filename: file.originalname, ext });
+
+  // upload buffer to S3
+  const out = await putBuffer({
+    key,
+    body: file.buffer,
+    contentType: file.mimetype,
+    metadata: { uploaded_by: userId, original: file.originalname || "" },
+  });
+
+  // persist key + url on user
+  const updated = await User.findByIdAndUpdate(
+    userId,
+    { $set: { avatarKey: key, avatarUrl: out.url } },
+    { new: true, lean: true }
+  );
+
+  res.status(201).json({
+    ok: true,
+    avatarKey: key,
+    avatarUrl: out.url,
+    user: updated,
+  });
 }
 
 // ----- Student sections -----

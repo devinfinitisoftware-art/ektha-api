@@ -11,6 +11,10 @@ import documentsRoutes from "./v1/documents.routes.js";
 import publicCounselorsRoutes from "./v1/public.counselors.routes.js";
 import counselorsSelfRoutes from "./v1/counselors.routes.js";
 import adminCounselorsRoutes from "./v1/admin.counselors.routes.js";
+import uploadsRoutes from "./v1/uploads.routes.js";
+import googleCalendarRouter from "./v1/google.routes.js";
+import notificationsRouter from "./v1/notifications.routes.js";
+
 
 const router = Router();
 router.use("/v1/auth", authRoutes);
@@ -25,5 +29,9 @@ router.use("/v1", documentsRoutes);
 router.use("/v1/public", publicCounselorsRoutes);
 router.use("/v1/counselors", counselorsSelfRoutes);
 router.use("/v1/admin/counselors", adminCounselorsRoutes);
+router.use("/v1", uploadsRoutes);
+router.use("/v1/google", googleCalendarRouter);
+router.use("/v1/notifications", notificationsRouter);
+
 
 export default router;

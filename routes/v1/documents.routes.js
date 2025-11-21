@@ -14,7 +14,15 @@ import {
   postFeedback,
   postUnshare,
   getMyDocs,
+
+  // NEW
+  uploadBookingDoc,
+  presignBookingDoc,
+  uploadFeedbackArtifact,
 } from "../../controllers/documents.controller.js";
+
+import { uploadSingle } from "../../middleware/upload.multer.js";
+
 
 const router = Router();
 
@@ -35,6 +43,21 @@ router.get(
   getBookingDocs
 );
 
+// NEW: multipart upload (student)
+router.post(
+  "/bookings/:bookingId/docs/upload",
+  requireAuth,
+  uploadSingle,
+  uploadBookingDoc
+);
+
+// NEW: pre-signed PUT (student)
+router.post(
+  "/bookings/:bookingId/docs/presign",
+  requireAuth,
+  presignBookingDoc
+);
+
 // Counselor feedback
 router.post(
   "/bookings/:bookingId/docs/:docId/feedback",
@@ -43,9 +66,17 @@ router.post(
   postFeedback
 );
 
-// Student revoke
+// NEW: counselor annotated artifact (multipart)
 router.post(
-  "/bookings/:bookingId/docs/:docId/unshare",
+  "/bookings/:bookingId/docs/:docId/feedback/upload",
+  requireAuth,
+  uploadSingle,
+  uploadFeedbackArtifact
+);
+
+// Student revoke (allow redundant `/docs` in client paths)
+router.post(
+  "/bookings/:bookingId/docs(?:/docs)?/:docId/unshare",
   requireAuth,
   validate(unshareSchema),
   postUnshare

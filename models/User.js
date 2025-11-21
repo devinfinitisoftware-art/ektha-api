@@ -3,7 +3,6 @@ import mongoose from "mongoose";
 const { Schema } = mongoose;
 const discriminatorKey = "role";
 
-
 // full name added in schema by talha
 const AddressSchema = new Schema(
   {
@@ -26,6 +25,19 @@ const PaymentMethodSchema = new Schema(
   { _id: false }
 );
 
+const GoogleCalendarSchema = new Schema(
+  {
+    connected: { type: Boolean, default: false },
+    email: String, // Google account email
+    refreshToken: String, // long-lived, used to get new access tokens
+    accessToken: String, // short-lived
+    scope: String,
+    tokenType: String,
+    expiryDate: Date,
+  },
+  { _id: false }
+);
+
 // Base user schema (single collection)
 const BaseUserSchema = new Schema(
   {
@@ -39,9 +51,17 @@ const BaseUserSchema = new Schema(
     backupEmail: String,
     twoFactorEnabled: { type: Boolean, default: false },
 
+    avatarKey: { type: String, default: null },
+    avatarUrl: { type: String, default: null },
+
     paymentMethods: {
       type: [PaymentMethodSchema],
       default: [{ provider: "stripe", isDefault: true }],
+    },
+
+    googleCalendar: {
+      type: GoogleCalendarSchema,
+      default: { connected: false },
     },
 
     role: {
@@ -80,7 +100,11 @@ BaseUserSchema.virtual("computedFullName").get(function () {
 
 //  Middleware to auto-set fullName before save
 BaseUserSchema.pre("save", function (next) {
-  if (!this.fullName || this.isModified("firstName") || this.isModified("lastName")) {
+  if (
+    !this.fullName ||
+    this.isModified("firstName") ||
+    this.isModified("lastName")
+  ) {
     this.fullName = [this.firstName, this.lastName].filter(Boolean).join(" ");
   }
   next();

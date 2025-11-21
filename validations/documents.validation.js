@@ -4,6 +4,7 @@ export const shareDocSchema = z.object({
   params: z.object({ bookingId: z.string().min(10) }),
   body: z.object({
     url: z.string().url(),
+    s3Key: z.string().min(3).optional(),
     title: z.string().trim().max(256).optional(),
     mimeType: z.string().trim().optional(),
     sizeBytes: z.coerce.number().int().min(0).optional(),

@@ -23,6 +23,11 @@ const schema = z.object({
   GOOGLE_SA_EMAIL: z.string().optional(),
   GOOGLE_SA_PRIVATE_KEY: z.string().optional(),
   GOOGLE_WORKSPACE_IMPERSONATE: z.string().optional(),
+
+  // --- OAuth client for per-counselor calendars ---
+  GOOGLE_OAUTH_CLIENT_ID: z.string().optional(),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_OAUTH_REDIRECT_URI: z.string().optional(),
 });
 
 export const env = schema.parse(process.env);

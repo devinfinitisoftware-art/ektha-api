@@ -1,7 +1,11 @@
+import path from "node:path";
 import { Document } from "../models/Document.js";
 import { Booking } from "../models/Booking.js";
 import { normalizeDriveUrl } from "../utils/drive.js";
 import { bus, EVENTS } from "../utils/events.js";
+
+import { buildKey, putBuffer, presignPut } from "./storage.service.js";
+import { compressIfImage } from "../utils/image.js";
 
 /** Ensure student is booking owner; allow counselor/admin for listing */
 async function getBooking(bookingId) {
@@ -33,11 +37,12 @@ function assertCounselor(user, b) {
   }
 }
 
-/** Share/attach a doc link to booking (student). One counselor at a time. */
+/** Share/attach a doc link to booking (student). Supports Google Drive or S3 key */
 export async function shareDocument({
   user,
   bookingId,
   url,
+  s3Key,
   title,
   mimeType,
   sizeBytes,
@@ -52,22 +57,40 @@ export async function shareDocument({
     };
   }
 
-  const norm = normalizeDriveUrl(url);
+  let baseDoc = {
+    ownerId: user._id,
+    title: title || null,
+    mimeType: mimeType || null,
+    sizeBytes: sizeBytes || null,
+  };
 
-  // Upsert student doc by owner+url
+  if (s3Key) {
+    // S3-backed document
+    baseDoc = { ...baseDoc, s3Key, contentType: mimeType || null };
+  } else if (url) {
+    // Google Drive doc
+    const norm = normalizeDriveUrl(url);
+    baseDoc = {
+      ...baseDoc,
+      url: norm.url,
+      source: norm.source,
+      fileId: norm.fileId,
+    };
+  } else {
+    throw {
+      status: 400,
+      code: "BAD_REQUEST",
+      message: "url or s3Key required",
+    };
+  }
+
+  // Upsert by (owner + url) or (owner + s3Key)
+  const query = s3Key
+    ? { ownerId: user._id, s3Key }
+    : { ownerId: user._id, url: baseDoc.url };
   let doc = await Document.findOneAndUpdate(
-    { ownerId: user._id, url: norm.url },
-    {
-      $setOnInsert: {
-        ownerId: user._id,
-        url: norm.url,
-        title: title || null,
-        source: norm.source,
-        fileId: norm.fileId,
-        mimeType: mimeType || null,
-        sizeBytes: sizeBytes || null,
-      },
-    },
+    query,
+    { $setOnInsert: baseDoc },
     { new: true, upsert: true }
   ).lean();
 
@@ -85,7 +108,6 @@ export async function shareDocument({
     }
   }
 
-  // Share with current booking's counselor
   await Document.updateOne(
     { _id: doc._id },
     {
@@ -94,14 +116,13 @@ export async function shareDocument({
         "shared.counselorId": b.counselorId,
         "shared.sharedAt": new Date(),
         "shared.revokedAt": null,
+        ...(title ? { title } : {}),
       },
-      ...(title ? { $setOnInsert: { title } } : {}),
     }
   );
 
   const fresh = await Document.findById(doc._id).lean();
 
-  // Notify counselor
   queueMicrotask(() =>
     bus.emit(EVENTS.DOCUMENT_SHARED, {
       bookingId,
@@ -110,6 +131,24 @@ export async function shareDocument({
   );
 
   return fresh;
+}
+
+/** Pre-sign for large uploads (client PUT) */
+export async function presignBookingDocPut({
+  user,
+  bookingId,
+  contentType,
+  ext,
+}) {
+  const b = await getBooking(bookingId);
+  assertStudentOwner(user, b);
+
+  const fileNamePart =
+    `doc-${Date.now()}` + (ext ? `.${ext.replace(/^\./, "")}` : "");
+  const finalKey = `docs/${user._id}/${bookingId}/${fileNamePart}`;
+
+  const signed = await presignPut({ key: finalKey, contentType });
+  return { key: finalKey, url: signed.url, expiresIn: signed.expiresIn };
 }
 
 /** List docs shared for a booking (participants & admin) */
@@ -126,20 +165,25 @@ export async function listBookingDocs({ user, bookingId }) {
       url: 1,
       source: 1,
       fileId: 1,
+      s3Key: 1,
+      contentType: 1,
+      sizeBytes: 1,
       shared: 1,
       createdAt: 1,
     })
     .sort({ createdAt: -1 })
     .lean();
 }
-
-/** Counselor posts feedback (note + optional annotated link) */
+/** Counselor posts feedback (text OR pre-attached annotated link/key) */
 export async function addFeedback({
   user,
   bookingId,
   docId,
   note,
   annotatedUrl,
+  annotatedS3Key,
+  annotatedContentType,
+  annotatedSizeBytes,
 }) {
   const b = await getBooking(bookingId);
   assertCounselor(user, b);
@@ -150,11 +194,7 @@ export async function addFeedback({
     String(doc.shared?.bookingId) !== String(bookingId) ||
     doc.shared?.revokedAt
   ) {
-    throw {
-      status: 404,
-      code: "DOC_NOT_SHARED",
-      message: "Document not shared for this booking",
-    };
+    throw { status: 404, code: "DOC_NOT_SHARED" };
   }
 
   await Document.updateOne(
@@ -164,8 +204,11 @@ export async function addFeedback({
         feedback: {
           counselorId: b.counselorId,
           bookingId,
-          note: note.trim(),
+          note: (note || "").trim(),
           annotatedUrl: annotatedUrl || null,
+          annotatedS3Key: annotatedS3Key || null,
+          annotatedContentType: annotatedContentType || null,
+          annotatedSizeBytes: annotatedSizeBytes || null,
         },
       },
     }
@@ -173,7 +216,6 @@ export async function addFeedback({
 
   const fresh = await Document.findById(docId).lean();
 
-  // Notify student
   queueMicrotask(() =>
     bus.emit(EVENTS.DOCUMENT_FEEDBACK, {
       bookingId,
@@ -185,7 +227,128 @@ export async function addFeedback({
   return fresh;
 }
 
-/** Student revokes share */
+/** Counselor multipart upload of annotated artifact -> compress if image -> S3 -> attach to feedback */
+export async function uploadFeedbackArtifactBuffer({
+  user,
+  bookingId,
+  docId,
+  buffer,
+  originalName,
+  contentType,
+}) {
+  const b = await getBooking(bookingId);
+  assertCounselor(user, b);
+
+  const doc = await Document.findById(docId).select("shared ownerId").lean();
+  if (
+    !doc ||
+    String(doc.shared?.bookingId) !== String(bookingId) ||
+    doc.shared?.revokedAt
+  ) {
+    throw { status: 404, code: "DOC_NOT_SHARED" };
+  }
+
+  const ext = path.extname(originalName || "").replace(".", "");
+  const { buffer: outBuf, contentType: outCT } = await compressIfImage(
+    buffer,
+    contentType
+  );
+
+  const key = `feedback/${user._id}/${bookingId}/ann-${Date.now()}${ext ? "." + ext : ""}`;
+
+  const uploaded = await putBuffer({
+    key,
+    body: outBuf,
+    contentType: outCT || contentType || "application/octet-stream",
+    metadata: {
+      counselor_id: user._id.toString(),
+      booking_id: bookingId.toString(),
+      original: originalName || "",
+      role: "counselor",
+    },
+  });
+
+  await Document.updateOne(
+    { _id: docId },
+    {
+      $push: {
+        feedback: {
+          counselorId: b.counselorId,
+          bookingId,
+          note: `Annotated file: ${originalName || ""}`,
+          annotatedUrl: null,
+          annotatedS3Key: uploaded.key,
+          annotatedContentType: outCT || contentType || null,
+          annotatedSizeBytes: outBuf.length,
+        },
+      },
+    }
+  );
+
+  const fresh = await Document.findById(docId).lean();
+
+  queueMicrotask(() =>
+    bus.emit(EVENTS.DOCUMENT_FEEDBACK, {
+      bookingId,
+      docId,
+      counselorId: b.counselorId.toString(),
+    })
+  );
+
+  return { ok: true, doc: fresh };
+}
+
+/** Student multipart upload -> compress if image -> S3 -> create doc + share */
+export async function uploadBookingDocBuffer({
+  user,
+  bookingId,
+  buffer,
+  originalName,
+  contentType,
+}) {
+  const b = await getBooking(bookingId);
+  assertStudentOwner(user, b);
+  if (!["confirmed", "completed"].includes(b.status)) {
+    throw { status: 400, code: "BOOKING_NOT_ACTIVE" };
+  }
+
+  const ext = path.extname(originalName || "").replace(".", "");
+  // compress for images
+  const { buffer: outBuf, contentType: outCT } = await compressIfImage(buffer, contentType);
+
+  const key = buildKey({
+    kind: "docs",
+    userId: user._id.toString(),
+    filename: originalName,
+    ext,
+  });
+
+  const uploaded = await putBuffer({
+    key: `docs/${user._id}/${bookingId}/${key.split("/").pop()}`,
+    body: outBuf,
+    contentType: outCT || contentType || "application/octet-stream",
+    metadata: {
+      uploaded_by: user._id.toString(),
+      booking_id: bookingId.toString(),
+      original: originalName || "",
+      role: "student",
+    },
+  });
+
+  // Persist & share immediately
+  const doc = await shareDocument({
+    user,
+    bookingId,
+    s3Key: uploaded.key,
+    title: originalName,
+    mimeType: outCT || contentType,
+    sizeBytes: outBuf.length,
+  });
+
+  return { ok: true, doc };
+}
+
+/** Student revoke */
 export async function unshareDocument({ user, bookingId, docId }) {
   const b = await getBooking(bookingId);
   assertStudentOwner(user, b);
@@ -198,7 +361,6 @@ export async function unshareDocument({ user, bookingId, docId }) {
     String(doc.shared?.bookingId) !== String(bookingId) ||
     doc.shared?.revokedAt
   ) {
-    // already revoked or different booking
     return { ok: true, already: true };
   }
 
@@ -206,7 +368,6 @@ export async function unshareDocument({ user, bookingId, docId }) {
     { _id: docId },
     { $set: { "shared.revokedAt": new Date() } }
   );
-
   return { ok: true };
 }
 
@@ -223,6 +384,9 @@ export async function listMyDocuments({ userId, page = 1, limit = 20 }) {
         url: 1,
         source: 1,
         fileId: 1,
+        s3Key: 1,
+        contentType: 1,
+        sizeBytes: 1,
         shared: 1,
         updatedAt: 1,
       })
@@ -231,3 +395,4 @@ export async function listMyDocuments({ userId, page = 1, limit = 20 }) {
   ]);
   return { items, total, page, limit };
 }
+

@@ -22,7 +22,7 @@ const BookingSchema = new Schema(
       required: true,
     },
 
-    start: { type: Date, index: true, required: true }, // UTC ISO
+    start: { type: Date, index: true, required: true }, 
     end: { type: Date, required: true },
     timezone: { type: String, default: "UTC" },
 

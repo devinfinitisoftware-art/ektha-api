@@ -8,7 +8,7 @@ import {
   refund,
 } from "./payments.service.js";
 import { refundPercent } from "../utils/policy.js";
-import { createMeetEvent } from "./meet.service.js";
+import { createMeetEventForCounselor } from "../services/meet.service.js";
 import { User } from "../models/User.js";
 import { bus, EVENTS } from "../utils/events.js";
 
@@ -40,8 +40,9 @@ export async function listMyBookings(userId, role) {
  * Create a booking:
  * - Validates time + overlap
  * - Computes price and creates escrow intent (requires_capture)
- * - Commits booking quickly
- * - Triggers Google Meet event + emails asynchronously (non-blocking)
+ * - Commits booking
+ * - Tries to create Google Meet under counselor's calendar (sync)
+ * - Triggers notifications
  */
 export async function createBooking({
   studentId,
@@ -78,7 +79,8 @@ export async function createBooking({
   const svc = await Service.findById(serviceId)
     .select("basePrice counselorId")
     .lean();
-  if (!svc) throw { status: 404, code: "NOT_FOUND", message: "Service not found" };
+  if (!svc)
+    throw { status: 404, code: "NOT_FOUND", message: "Service not found" };
   if (String(svc.counselorId) !== String(counselorId)) {
     throw {
       status: 400,
@@ -97,10 +99,10 @@ export async function createBooking({
     currency: "usd",
   });
 
-  // (Optional) Fetch availability doc to return for client context
+  // Optional: availability snapshot for client
   const av = await Availability.findOne({ counselorId }).lean();
 
-  // --- Commit booking quickly (status=confirmed, payment requires_capture)
+  // --- Commit booking
   const booking = await Booking.create({
     studentId,
     counselorId,
@@ -120,54 +122,77 @@ export async function createBooking({
     },
   });
 
-  // --- Side effects: Google Meet + Emails (non-blocking)
-  // Use queueMicrotask to avoid delaying the response
-  queueMicrotask(async () => {
-    try {
-      const [student, counselor] = await Promise.all([
-        User.findById(studentId).select("firstName email").lean(),
-        User.findById(counselorId).select("firstName email").lean(),
-      ]);
+  // --- Try to create Google Meet synchronously (does NOT break booking if it fails)
+  try {
+    const [student, counselor] = await Promise.all([
+      User.findById(studentId).select("firstName email").lean(),
+      User.findById(counselorId)
+        .select("firstName email googleCalendar")
+        .lean(),
+    ]);
 
-      // Create Google Meet event (noop placeholder if not configured)
-      const meet = await createMeetEvent({
-        hostEmail: counselor?.email,
-        topic: `Ektaa Session: ${student?.firstName || "Student"} A- ${counselor?.firstName || "Counselor"}`,
-        startTimeISO: startDt.toISOString(),
-        durationMin,
-        timezone: timezone || "UTC",
+    const attendees = [student?.email, counselor?.email].filter(Boolean);
+
+    const topic = `Ektaa Session: ${
+      student?.firstName || "Student"
+    } × ${counselor?.firstName || "Counselor"}`;
+
+    const meet = await createMeetEventForCounselor({
+      counselorId,
+      topic,
+      startTimeISO: startDt.toISOString(),
+      durationMin,
+      timezone: timezone || "UTC",
+      attendees,
+    });
+
+    if (meet?.join_url) {
+      booking.meetingProvider = "google_meet";
+      booking.meetingJoinUrl = meet.join_url || null;
+      booking.meetingEventId = meet.id || null;
+      booking.calendarOrganizerEmail = meet.organizer || null;
+
+      await booking.save();
+
+      // OPTIONAL: admin notification when meeting is created
+      bus.emit(EVENTS.MEETING_CREATED, {
+        bookingId: booking._id.toString(),
+        counselorId: counselorId.toString(),
+        joinUrl: meet.join_url,
+        startTime: startDt.toISOString(),
       });
-
-      // Persist meeting fields if available
-      if (meet?.join_url) {
-        await Booking.updateOne(
-          { _id: booking._id },
-          {
-            $set: {
-              meetingProvider: "google_meet",
-              meetingJoinUrl: meet.join_url || null,
-              meetingEventId: meet.id || null,
-              calendarOrganizerEmail: meet.organizer || null,
-            },
-          }
-        );
-      }
-
-      // Emit booking confirmed (subscribers handle notifications)
-      bus.emit(EVENTS.BOOKING_CONFIRMED, { bookingId: booking._id.toString() });
-    } catch (err) {
-      // Never crash the main flow; just log
-      console.error("postBooking side-effects error:", err?.message || err);
     }
-  });
+  } catch (err) {
+    if (err?.code === "COUNSELOR_CALENDAR_NOT_CONNECTED") {
+      console.warn(
+        "Counselor calendar not connected; skipping Meet creation for booking",
+        booking._id.toString()
+      );
+    } else {
+      console.error("Meet creation error in createBooking:", {
+        message: err?.message,
+        code: err?.code,
+        status: err?.status,
+        details: err?.details,
+      });
+    }
+    // We do NOT throw here – booking must stay successful
+  }
 
-  // --- Response
+  // --- Emit booking confirmed event (async)
+  queueMicrotask(() =>
+    bus.emit(EVENTS.BOOKING_CONFIRMED, {
+      bookingId: booking._id.toString(),
+    })
+  );
+
   return {
     booking: booking.toObject(),
     clientSecret: intent.clientSecret,
     availability: av || null,
   };
 }
+
 
 /**
  * Complete a booking (captures payment)
@@ -188,8 +213,9 @@ export async function completeBooking(bookingId) {
 
   await booking.save();
 
-  // Notify both parties that payment was captured
-  queueMicrotask(() => bus.emit(EVENTS.PAYMENT_CAPTURED, { bookingId: booking._id.toString() }));
+  queueMicrotask(() =>
+    bus.emit(EVENTS.PAYMENT_CAPTURED, { bookingId: booking._id.toString() })
+  );
 
   return booking.toObject();
 }
@@ -222,7 +248,6 @@ export async function cancelBooking(bookingId) {
   booking.status = "canceled";
   await booking.save();
 
-  // Notify both parties with refund details
   queueMicrotask(() =>
     bus.emit(EVENTS.BOOKING_CANCELED, {
       bookingId: booking._id.toString(),
@@ -231,4 +256,86 @@ export async function cancelBooking(bookingId) {
   );
 
   return { ...booking.toObject(), refund: { percent: pct, status: refunded } };
+}
+
+/**
+ *  recreateBookingMeet meeting link for an existing booking
+ */
+export async function recreateBookingMeet({ bookingId, currentUser }) {
+  const booking = await Booking.findById(bookingId).lean();
+  if (!booking) {
+    throw { status: 404, code: "NOT_FOUND", message: "Booking not found" };
+  }
+
+  // Authorization: counselor, student, or admin only
+  const uid = String(currentUser?._id || "");
+  const isOwner =
+    String(booking.counselorId) === uid ||
+    String(booking.studentId) === uid ||
+    currentUser?.role === "admin";
+
+  if (!isOwner) {
+    throw { status: 403, code: "FORBIDDEN", message: "FORBIDDEN" };
+  }
+
+  const start =
+    booking.start instanceof Date ? booking.start : new Date(booking.start);
+  const end = booking.end instanceof Date ? booking.end : new Date(booking.end);
+  const durationMin = Math.max(15, Math.round((end - start) / 60000));
+
+  // Fetch emails (minimal projection)
+  const [student, counselor] = await Promise.all([
+    User.findById(booking.studentId).select("email firstName").lean(),
+    User.findById(booking.counselorId).select("email firstName").lean(),
+  ]);
+
+  const attendees = [student?.email, counselor?.email].filter(Boolean);
+
+  const topic = `Ektaa Session: ${
+    student?.firstName || "Student"
+  } × ${counselor?.firstName || "Counselor"}`;
+
+  let meet;
+  try {
+    meet = await createMeetEventForCounselor({
+      counselorId: booking.counselorId,
+      topic,
+      startTimeISO: start.toISOString(),
+      durationMin,
+      timezone: booking.timezone || "UTC",
+      attendees,
+    });
+  } catch (err) {
+    if (err?.code === "COUNSELOR_CALENDAR_NOT_CONNECTED") {
+      // For manual recreate we want to show error to caller
+      throw {
+        status: 400,
+        code: "COUNSELOR_CALENDAR_NOT_CONNECTED",
+        message:
+          "Counselor has not connected their Google Calendar. Please connect it from the dashboard.",
+      };
+    }
+
+    throw {
+      status: 500,
+      code: "MEET_CREATE_FAILED",
+      message: err?.message || "Failed to create Meet",
+    };
+  }
+
+  const update = {
+    meetingProvider: "google_meet",
+    meetingJoinUrl: meet.join_url,
+    meetingEventId: meet.id,
+    calendarOrganizerEmail: meet.organizer || null,
+  };
+
+  await Booking.findByIdAndUpdate(bookingId, { $set: update });
+
+  const updated = { ...booking, ...update };
+
+  return {
+    booking: updated,
+    meeting: meet,
+  };
 }

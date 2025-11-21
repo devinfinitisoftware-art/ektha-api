@@ -3,15 +3,7 @@ import { requireAuth } from "../../middleware/auth.js";
 import { requireRole } from "../../middleware/role.js";
 import { validate } from "../../middleware/validate.js";
 
-import {
-  updatePersonalSchema,
-  updateStudentAcademicSchema,
-  updateStudentProfileSchema,
-  updatePaymentMethodSchema,
-  changePasswordSchema,
-  updateCounselorSchema,
-  adminListSchema,
-} from "../../validations/users.validation.js";
+import { changePasswordSchema } from "../../validations/users.validation.js";
 
 import {
   getMe,
@@ -22,49 +14,31 @@ import {
   changePassword,
   updateCounselor,
   adminListUsers,
-  adminUserStatistics
+  adminUserStatistics,
+   updateAvatar,
 } from "../../controllers/users.controller.js";
+
+
+import { uploadSingle } from "../../middleware/upload.multer.js";
+
 
 const router = Router();
 
 // ----- ME -----
 router.get("/me", requireAuth, getMe);
-router.patch(
-  "/me/personal",
-  requireAuth,
-  // validate(updatePersonalSchema),
-  updatePersonal
-);
+router.patch("/me/personal", requireAuth, updatePersonal);
+
+router.post("/me/avatar", requireAuth, uploadSingle, updateAvatar);
 
 // student
-router.patch(
-  "/me/academic",
-  requireAuth,
-  // validate(updateStudentAcademicSchema),
-  updateStudentAcademic
-);
-router.patch(
-  "/me/profile",
-  requireAuth,
-  // validate(updateStudentProfileSchema),
-  updateStudentProfile
-);
+router.patch("/me/academic", requireAuth, updateStudentAcademic);
+router.patch("/me/profile", requireAuth, updateStudentProfile);
 
 // counselor
-router.patch(
-  "/me/counselor",
-  requireAuth,
-  // validate(updateCounselorSchema),
-  updateCounselor
-);
+router.patch("/me/counselor", requireAuth, updateCounselor);
 
 // payment + password
-router.patch(
-  "/me/payment-method",
-  requireAuth,
-  // validate(updatePaymentMethodSchema),
-  updatePaymentMethod
-);
+router.patch("/me/payment-method", requireAuth, updatePaymentMethod);
 router.post(
   "/me/change-password",
   requireAuth,
@@ -73,13 +47,7 @@ router.post(
 );
 
 // ----- ADMIN -----
-router.get(
-  "/",
-  requireAuth,
-  requireRole("admin"),
-  // validate(adminListSchema),
-  adminListUsers
-);
+router.get("/", requireAuth, requireRole("admin"), adminListUsers);
 
 router.get(
   "/statistics/summary",
