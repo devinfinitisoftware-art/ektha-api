@@ -20,28 +20,18 @@ import './subscribers/notifications.subscriber.js';
 const app = express();
 app.set('trust proxy', 1);
 app.use(helmet());
-// app.use(cors({ origin: env.CORS_ORIGIN.split(','), credentials: true }));
+const allowedOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
 
-// ensure this cors setup works with multiple origins --> by talha
-// const allowedOrigins = env.CORS_ORIGIN.split(',');
-
-// app.use(
-//   cors({
-//     origin: (origin, callback) => {
-//       if (!origin) return callback(null, true);
-
-//       if (allowedOrigins.includes(origin)) {
-//         callback(null, true);
-//       } else {
-//         callback(new Error(`CORS blocked: ${origin} not allowed`));
-//       }
-//     },
-//     credentials: true,
-//   })
-// );
-
-// for deployment purpose for now ---> by talha
-app.use(cors())
+// Allow only configured frontends while keeping non-browser tools (no origin) working
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+      return callback(new Error(`CORS blocked: ${origin} not allowed`));
+    },
+    credentials: true,
+  })
+);
 
 app.use(compression());
 // remove limit or set higher if needed by talha
