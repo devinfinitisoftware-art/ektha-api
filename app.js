@@ -78,7 +78,7 @@ app.use(
   })
 );
 
-// Expose request id to clients for easier correlation
+// Expose request id to clients forvvvv easier correlation
 app.use((req, res, next) => {
   if (req.id) res.setHeader('x-request-id', req.id);
   next();
