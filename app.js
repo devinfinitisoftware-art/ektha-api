@@ -84,6 +84,9 @@ app.use((req, res, next) => {
   next();
 });
 
+app.get("/", (req, res) => {
+  res.json({ message: "Ektha API running 🚀" });
+});
 
 app.get('/health', (_req, res) => res.json({ ok: true }));
 app.use('/api', apiRouter);
