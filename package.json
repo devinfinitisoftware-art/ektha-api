@@ -7,7 +7,7 @@
     "node": ">=20.10 <23"
   },
   "scripts": {
-    "dev": "cross-env NODE_OPTIONS=--openssl-legacy-provider nodemon server.js",
+    "dev": "nodemon server.js",
     "start": "node server.js",
     "lint": "eslint .",
     "format": "prettier --write .",
