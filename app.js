@@ -19,21 +19,21 @@ import './subscribers/notifications.subscriber.js';
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(helmet());
+// app.use(helmet());
 const allowedOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
 
 // Allow only configured frontends while keeping non-browser tools (no origin) working
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-      return callback(new Error(`CORS blocked: ${origin} not allowed`));
-    },
-    credentials: true,
-  })
-);
+// app.use(
+//   cors({
+//     origin: (origin, callback) => {
+//       if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+//       return callback(new Error(`CORS blocked: ${origin} not allowed`));
+//     },
+//     credentials: true,
+//   })
+// );
 
-app.use(compression());
+// app.use(compression());
 // remove limit or set higher if needed by talha
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
