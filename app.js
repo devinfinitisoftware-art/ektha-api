@@ -22,10 +22,10 @@ app.set('trust proxy', 1);
 // app.use(helmet());
 const allowedOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
 
-// Allow only configured frontends while keeping non-browser tools (no origin) working
+// Allow only configure   dsafdfd frontends while keeping non-browser tools (no origin) working
 app.use(
   cors({
-    origin: "*",     
+    origin: "*",          
     credentials: false,
   })
 );
