@@ -85,9 +85,10 @@ export async function shareDocument({
   }
 
   // Upsert by (owner + url) or (owner + s3Key)
-  const query = s3Key
-    ? { ownerId: user._id, s3Key }
-    : { ownerId: user._id, url: baseDoc.url };
+  // const query = s3Key
+  //   ? { ownerId: user._id, s3Key }
+  //   : { ownerId: user._id, url: baseDoc.url };
+  const query = { ownerId: user._id, url: baseDoc.url };
   let doc = await Document.findOneAndUpdate(
     query,
     { $setOnInsert: baseDoc },

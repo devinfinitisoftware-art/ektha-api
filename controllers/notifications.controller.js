@@ -3,6 +3,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
 } from "../services/userNotifications.service.js";
+import { UserNotification} from "../models/Notification.js";
 
 /**
  * GET /api/v1/notifications
@@ -63,4 +64,24 @@ export async function markAllMyNotificationsRead(req, res) {
   await markAllNotificationsRead(userId);
 
   res.json({ ok: true });
+}
+
+
+/**
+ * GET /api/v1/notifications/unread-count
+ * Returns count of unread notifications for current user
+ */
+export async function getUnreadNotificationCount(req, res) {
+  try {
+    const userId = req.user._id;
+
+    const unreadCount = await UserNotification.countDocuments({
+      userId,
+      read: false,
+    });
+
+    res.json({ unreadCount });
+  } catch (error) {
+    res.status(500).json({ error: "SERVER_ERROR" });
+  }
 }
