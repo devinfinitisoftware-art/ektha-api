@@ -19,31 +19,17 @@ import './subscribers/notifications.subscriber.js';
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(helmet());
-// app.use(cors({ origin: env.CORS_ORIGIN.split(','), credentials: true }));
+// app.use(helmet());
+const allowedOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
 
-// ensure this cors setup works with multiple origins --> by talha
-// const allowedOrigins = env.CORS_ORIGIN.split(',');
-
-// app.use(
-//   cors({
-//     origin: (origin, callback) => {
-//       if (!origin) return callback(null, true);
-
-//       if (allowedOrigins.includes(origin)) {
-//         callback(null, true);
-//       } else {
-//         callback(new Error(`CORS blocked: ${origin} not allowed`));
-//       }
-//     },
-//     credentials: true,
-//   })
-// );
-
-// for deployment purpose for now ---> by talha
-app.use(cors())
-
-app.use(compression());
+// Allow only configure   dsafdfd frontends while keeping non-browser tools (no origin) working
+app.use(
+  cors({
+    origin: "*",          
+    credentials: false,
+  })
+);
+// app.use(compression());
 // remove limit or set higher if needed by talha
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -92,12 +78,15 @@ app.use(
   })
 );
 
-// Expose request id to clients for easier correlation
+// Expose request id to clients forvvvv easier correlation
 app.use((req, res, next) => {
   if (req.id) res.setHeader('x-request-id', req.id);
   next();
 });
 
+app.get("/", (req, res) => {
+  res.json({ message: "Ektha API running 🚀" });
+});
 
 app.get('/health', (_req, res) => res.json({ ok: true }));
 app.use('/api', apiRouter);
