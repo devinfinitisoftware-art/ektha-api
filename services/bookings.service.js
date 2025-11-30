@@ -1,3 +1,4 @@
+/* eslint-disable no-undef */
 import { Booking } from "../models/Booking.js";
 import { Availability } from "../models/Availability.js";
 import { Service } from "../models/Service.js";
@@ -33,8 +34,16 @@ export async function findOverlaps(counselorId, startISO, endISO) {
 export async function listMyBookings(userId, role) {
   const filter =
     role === "counselor" ? { counselorId: userId } : { studentId: userId };
-  return Booking.find(filter).sort({ start: -1 }).limit(100).lean();
+  
+  return Booking.find(filter)
+    .populate('counselorId', 'firstName lastName fullName avatarUrl hourlyRate ratingAvg ratingCount subjects degree bio') 
+    .populate('studentId', 'firstName lastName fullName email')
+    .select('start end status payment meetingJoinUrl createdAt') 
+    .sort({ start: -1 })
+    .limit(100)
+    .lean();
 }
+
 
 /**
  * Create a booking:
@@ -47,7 +56,7 @@ export async function listMyBookings(userId, role) {
 export async function createBooking({
   studentId,
   counselorId,
-  serviceId,
+  serviceId, // Optional now
   start,
   end,
   timezone,
@@ -75,23 +84,47 @@ export async function createBooking({
     };
   }
 
-  // --- Resolve service + compute price
-  const svc = await Service.findById(serviceId)
-    .select("basePrice counselorId")
+  // --- Get counselor's hourly rate (MAIN CHANGE)
+  const counselor = await User.findById(counselorId)
+    .select("hourlyRate")
     .lean();
-  if (!svc)
-    throw { status: 404, code: "NOT_FOUND", message: "Service not found" };
-  if (String(svc.counselorId) !== String(counselorId)) {
-    throw {
-      status: 400,
-      code: "BAD_REQUEST",
-      message: "Service not owned by counselor",
+  
+  if (!counselor) {
+    throw { status: 404, code: "NOT_FOUND", message: "Counselor not found" };
+  }
+
+  if (!counselor.hourlyRate || counselor.hourlyRate <= 0) {
+    throw { 
+      status: 400, 
+      code: "BAD_REQUEST", 
+      message: "Counselor has not set their hourly rate" 
     };
+  }
+
+  const basePrice = counselor.hourlyRate;
+
+  // --- If serviceId provided, validate it belongs to counselor
+  let actualServiceId = serviceId;
+  if (serviceId) {
+    const svc = await Service.findById(serviceId)
+      .select("counselorId")
+      .lean();
+    if (!svc) {
+      throw { status: 404, code: "NOT_FOUND", message: "Service not found" };
+    }
+    if (String(svc.counselorId) !== String(counselorId)) {
+      throw {
+        status: 400,
+        code: "BAD_REQUEST",
+        message: "Service not owned by counselor",
+      };
+    }
+    // Service validated, use counselor's hourly rate anyway
   }
 
   const durationMin = Math.max(15, Math.round((endDt - startDt) / 60000));
   const hours = durationMin / 60;
-  const amountCents = Math.max(100, Math.round(svc.basePrice * 100 * hours));
+  const amountCents = Math.max(100, Math.round(basePrice * 100 * hours));
 
   const { applicationFee, counselorPayoutAmount } = splitAmounts(amountCents);
   const intent = await createEscrowIntent({
@@ -106,7 +139,7 @@ export async function createBooking({
   const booking = await Booking.create({
     studentId,
     counselorId,
-    serviceId,
+    serviceId: actualServiceId, // Can be null/undefined
     start: startDt,
     end: endDt,
     timezone,
@@ -146,15 +179,24 @@ export async function createBooking({
       attendees,
     });
 
+    console.log(meet.join_url, "--------");
+    
+
     if (meet?.join_url) {
-      booking.meetingProvider = "google_meet";
-      booking.meetingJoinUrl = meet.join_url || null;
-      booking.meetingEventId = meet.id || null;
-      booking.calendarOrganizerEmail = meet.organizer || null;
+      // UPDATE: Save meeting info and refresh the booking data
+      const updatedBooking = await Booking.findByIdAndUpdate(
+        booking._id,
+        {
+          meetingProvider: "google_meet",
+          meetingJoinUrl: meet.join_url,
+          meetingEventId: meet.id,
+          calendarOrganizerEmail: meet.organizer || null,
+        },
+        { new: true } //  IMPORTANT: Return updated document
+      ).lean();
 
-      await booking.save();
+      finalBooking = updatedBooking;
 
-      // OPTIONAL: admin notification when meeting is created
       bus.emit(EVENTS.MEETING_CREATED, {
         bookingId: booking._id.toString(),
         counselorId: counselorId.toString(),
@@ -162,7 +204,8 @@ export async function createBooking({
         startTime: startDt.toISOString(),
       });
     }
-  } catch (err) {
+  }
+  catch (err) {
     if (err?.code === "COUNSELOR_CALENDAR_NOT_CONNECTED") {
       console.warn(
         "Counselor calendar not connected; skipping Meet creation for booking",

@@ -19,7 +19,7 @@ const BookingSchema = new Schema(
       type: Schema.Types.ObjectId,
       ref: "Service",
       index: true,
-      required: true,
+      // required: true,  // optional now 
     },
 
     start: { type: Date, index: true, required: true }, 

@@ -17,10 +17,7 @@ export const createBookingSchema = z.object({
       objectIdRegex,
       "Invalid counselorId"
     ),
-    serviceId: z.string().regex(
-      objectIdRegex,
-      "Invalid serviceId"
-    ),
+    serviceId: z.string().optional(),
     start: z.string().datetime(),
     end: z.string().datetime(),
     timezone: z.string().default('UTC')
