@@ -3,10 +3,6 @@ import { requireAuth } from "../../middleware/auth.js";
 import { requireRole } from "../../middleware/role.js";
 import { validate } from "../../middleware/validate.js";
 import {
-  upsertAvailabilitySchema,
-  getCounselorAvailabilitySchema,
-} from "../../validations/availability.validation.js";
-import {
   upsertMine,
   getForCounselor,
   previewSlots,
@@ -23,7 +19,6 @@ router.patch(
   upsertMine
 );
 
-// api added by talha
 router.get(
   "/get-my-availability",
   requireAuth,

@@ -16,6 +16,8 @@ import {
   cancel,
   getById,
   recreateGoogleMeet,
+   approve,    
+  reject,     
 } from "../../controllers/bookings.controller.js";
 
 const router = Router();
@@ -35,6 +37,24 @@ router.post(
   requireRole("student"),
   validate(createBookingSchema),
   create
+);
+
+// Counselor approves a pending booking
+router.post(
+  "/:id([0-9a-fA-F]{24})/approve",
+  requireAuth,
+  requireRole("counselor", "admin"),
+  validate(idParamSchema),
+  approve
+);
+
+// Counselor rejects a pending booking
+router.post(
+  "/:id([0-9a-fA-F]{24})/reject",
+  requireAuth,
+  requireRole("counselor", "admin"),
+  validate(idParamSchema),
+  reject
 );
 
 // My bookings (student/counselor)

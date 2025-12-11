@@ -3,10 +3,9 @@ import { Booking } from "../models/Booking.js";
 import { Availability } from "../models/Availability.js";
 import { Service } from "../models/Service.js";
 import {
-  splitAmounts,
-  createEscrowIntent,
-  capture,
-  refund,
+  createBookingPayment,
+  attachPaymentToBooking,
+  refundPayment,
 } from "./payments.service.js";
 import { refundPercent } from "../utils/policy.js";
 import { createMeetEventForCounselor } from "../services/meet.service.js";
@@ -34,16 +33,18 @@ export async function findOverlaps(counselorId, startISO, endISO) {
 export async function listMyBookings(userId, role) {
   const filter =
     role === "counselor" ? { counselorId: userId } : { studentId: userId };
-  
+
   return Booking.find(filter)
-    .populate('counselorId', 'firstName lastName fullName avatarUrl hourlyRate ratingAvg ratingCount subjects degree bio') 
-    .populate('studentId', 'firstName lastName fullName email')
-    .select('start end status payment meetingJoinUrl createdAt') 
+    .populate(
+      "counselorId",
+      "firstName lastName fullName avatarUrl hourlyRate ratingAvg ratingCount subjects degree bio"
+    )
+    .populate("studentId", "firstName lastName fullName email")
+    .select("start end status payment meetingJoinUrl createdAt")
     .sort({ start: -1 })
     .limit(100)
     .lean();
 }
-
 
 /**
  * Create a booking:
@@ -56,10 +57,11 @@ export async function listMyBookings(userId, role) {
 export async function createBooking({
   studentId,
   counselorId,
-  serviceId, // Optional now
+  serviceId, // Optional
   start,
   end,
   timezone,
+  paymentMethodId,
 }) {
   // --- Validate times
   const startDt = new Date(start);
@@ -88,16 +90,16 @@ export async function createBooking({
   const counselor = await User.findById(counselorId)
     .select("hourlyRate")
     .lean();
-  
+
   if (!counselor) {
     throw { status: 404, code: "NOT_FOUND", message: "Counselor not found" };
   }
 
   if (!counselor.hourlyRate || counselor.hourlyRate <= 0) {
-    throw { 
-      status: 400, 
-      code: "BAD_REQUEST", 
-      message: "Counselor has not set their hourly rate" 
+    throw {
+      status: 400,
+      code: "BAD_REQUEST",
+      message: "Counselor has not set their hourly rate",
     };
   }
 
@@ -106,9 +108,7 @@ export async function createBooking({
   // --- If serviceId provided, validate it belongs to counselor
   let actualServiceId = serviceId;
   if (serviceId) {
-    const svc = await Service.findById(serviceId)
-      .select("counselorId")
-      .lean();
+    const svc = await Service.findById(serviceId).select("counselorId").lean();
     if (!svc) {
       throw { status: 404, code: "NOT_FOUND", message: "Service not found" };
     }
@@ -124,118 +124,227 @@ export async function createBooking({
 
   const durationMin = Math.max(15, Math.round((endDt - startDt) / 60000));
   const hours = durationMin / 60;
-  const amountCents = Math.max(100, Math.round(basePrice * 100 * hours));
+  const basePriceUSD = counselor.hourlyRate * hours;
+  const baseAmountCents = Math.max(
+    100,
+    Math.round(basePriceUSD * 100) // at least $1
+  );
 
-  const { applicationFee, counselorPayoutAmount } = splitAmounts(amountCents);
-  const intent = await createEscrowIntent({
-    amountCents,
-    currency: "usd",
-  });
+  if (!paymentMethodId) {
+    throw {
+      status: 400,
+      code: "BAD_REQUEST",
+      message: "paymentMethodId is required",
+    };
+  }
 
-  // Optional: availability snapshot for client
+  // --- Charge student & create Payment doc ---
+  let payment;
+  try {
+    const result = await createBookingPayment({
+      studentId,
+      counselorId,
+      serviceId: actualServiceId,
+      baseAmountCents,
+      paymentMethodId,
+      metadata: {
+        start: startDt.toISOString(),
+        end: endDt.toISOString(),
+      },
+    });
+    payment = result.payment;
+  } catch (err) {
+    console.error("createBookingPayment error:", err);
+
+    // Wrap Stripe error into a clean HTTP-friendly error
+    throw {
+      status: err.statusCode || 402,
+      code: err.code || "PAYMENT_FAILED",
+      message:
+        err.message ||
+        "Payment failed. Please try again with a different payment method.",
+    };
+  }
+
   const av = await Availability.findOne({ counselorId }).lean();
 
-  // --- Commit booking
+  // --- Create booking with link to Payment ---
   const booking = await Booking.create({
     studentId,
     counselorId,
-    serviceId: actualServiceId, // Can be null/undefined
+    serviceId: actualServiceId,
     start: startDt,
     end: endDt,
     timezone,
-    status: "confirmed",
-    payment: {
-      provider: intent.provider,
-      providerRef: intent.providerRef,
-      amount: amountCents,
-      currency: "usd",
-      applicationFee,
-      counselorPayoutAmount,
-      status: "requires_capture",
-    },
+    status: "pending", // counselor approves later
+    paymentId: payment._id,
   });
 
-  // --- Try to create Google Meet synchronously (does NOT break booking if it fails)
+  // Link back bookingId on Payment
+  await attachPaymentToBooking(payment._id, booking._id);
+
+  return {
+    booking: booking.toObject(),
+    paymentId: payment._id,
+    availability: av || null,
+  };
+}
+
+export async function approveBooking({ bookingId, user }) {
+  const booking = await Booking.findById(bookingId);
+  if (!booking) {
+    throw { status: 404, code: "NOT_FOUND", message: "Booking not found" };
+  }
+
+  const isOwner =
+    String(booking.counselorId) === String(user._id) || user.role === "admin";
+
+  if (!isOwner) {
+    throw { status: 403, code: "FORBIDDEN", message: "FORBIDDEN" };
+  }
+
+  if (booking.status !== "pending") {
+    throw {
+      status: 400,
+      code: "BAD_STATE",
+      message: "Only pending bookings can be approved",
+    };
+  }
+
+  // Re-check overlap in case something changed since request
+  const overlaps = await findOverlaps(
+    booking.counselorId,
+    booking.start.toISOString(),
+    booking.end.toISOString()
+  );
+
+  const other = overlaps.filter((b) => String(b._id) !== String(booking._id));
+
+  if (other.length) {
+    throw {
+      status: 409,
+      code: "TIME_UNAVAILABLE",
+      message: "Selected slot is no longer available",
+    };
+  }
+
+  // ---- Confirm booking ----
+  booking.status = "confirmed";
+  await booking.save();
+
+  let meeting = null;
+
+  // ---- Create Google Meet DIRECTLY (sync, before response) ----
   try {
-    const [student, counselor] = await Promise.all([
-      User.findById(studentId).select("firstName email").lean(),
-      User.findById(counselorId)
-        .select("firstName email googleCalendar")
-        .lean(),
-    ]);
-
-    const attendees = [student?.email, counselor?.email].filter(Boolean);
-
-    const topic = `Ektaa Session: ${
-      student?.firstName || "Student"
-    } × ${counselor?.firstName || "Counselor"}`;
-
-    const meet = await createMeetEventForCounselor({
-      counselorId,
-      topic,
-      startTimeISO: startDt.toISOString(),
-      durationMin,
-      timezone: timezone || "UTC",
-      attendees,
+    const result = await recreateBookingMeet({
+      bookingId: booking._id.toString(),
+      currentUser: user, // counselor or admin
     });
 
-    console.log(meet.join_url, "--------");
-    
-
-    if (meet?.join_url) {
-      // UPDATE: Save meeting info and refresh the booking data
-      const updatedBooking = await Booking.findByIdAndUpdate(
-        booking._id,
-        {
-          meetingProvider: "google_meet",
-          meetingJoinUrl: meet.join_url,
-          meetingEventId: meet.id,
-          calendarOrganizerEmail: meet.organizer || null,
-        },
-        { new: true } //  IMPORTANT: Return updated document
-      ).lean();
-
-      finalBooking = updatedBooking;
-
-      bus.emit(EVENTS.MEETING_CREATED, {
-        bookingId: booking._id.toString(),
-        counselorId: counselorId.toString(),
-        joinUrl: meet.join_url,
-        startTime: startDt.toISOString(),
-      });
-    }
-  }
-  catch (err) {
+    meeting = result.meeting;
+  } catch (err) {
     if (err?.code === "COUNSELOR_CALENDAR_NOT_CONNECTED") {
       console.warn(
-        "Counselor calendar not connected; skipping Meet creation for booking",
-        booking._id.toString()
+        "Counselor calendar not connected; skipping Meet creation on approval",
+        {
+          bookingId: booking._id.toString(),
+          counselorId: booking.counselorId.toString(),
+        }
       );
     } else {
-      console.error("Meet creation error in createBooking:", {
+      console.error("Meet creation error in approveBooking:", {
+        bookingId: booking._id.toString(),
         message: err?.message,
         code: err?.code,
         status: err?.status,
         details: err?.details,
       });
     }
-    // We do NOT throw here – booking must stay successful
+    // We do NOT throw here – booking stays confirmed even if Meet fails
   }
 
-  // --- Emit booking confirmed event (async)
-  queueMicrotask(() =>
-    bus.emit(EVENTS.BOOKING_CONFIRMED, {
-      bookingId: booking._id.toString(),
-    })
-  );
+  const bookingIdStr = booking._id.toString();
+  const counselorIdStr = booking.counselorId.toString();
+  const startISO = booking.start.toISOString();
+  const meetingCopy = meeting; // capture for closure
+
+  // ---- Notifications in background ONLY ----
+  setImmediate(() => {
+    try {
+      // booking confirmed event
+      bus.emit(EVENTS.BOOKING_CONFIRMED, { bookingId: bookingIdStr });
+
+      // meeting created event (if meet was created)
+      if (meetingCopy?.join_url) {
+        bus.emit(EVENTS.MEETING_CREATED, {
+          bookingId: bookingIdStr,
+          counselorId: counselorIdStr,
+          joinUrl: meetingCopy.join_url,
+          startTime: startISO,
+        });
+      }
+    } catch (err) {
+      console.error("Error emitting booking events in approveBooking:", err);
+    }
+  });
+
+  // Optionally reload to get meeting fields if recreateBookingMeet updated booking
+  const fresh = await Booking.findById(booking._id).lean();
 
   return {
-    booking: booking.toObject(),
-    clientSecret: intent.clientSecret,
-    availability: av || null,
+    booking: fresh,
+    meeting: meetingCopy || null,
   };
 }
 
+export async function rejectBooking({ bookingId, user }) {
+  const booking = await Booking.findById(bookingId);
+  if (!booking) {
+    throw { status: 404, code: "NOT_FOUND", message: "Booking not found" };
+  }
+
+  const isOwner =
+    String(booking.counselorId) === String(user._id) || user.role === "admin";
+  if (!isOwner) {
+    throw { status: 403, code: "FORBIDDEN", message: "FORBIDDEN" };
+  }
+
+  if (booking.status !== "pending") {
+    throw {
+      status: 400,
+      code: "BAD_STATE",
+      message: "Only pending bookings can be rejected",
+    };
+  }
+
+  let paymentInfo = null;
+  if (booking.paymentId) {
+    paymentInfo = await refundPayment({
+      paymentId: booking.paymentId,
+      percent: 100,
+      reason: "Counselor rejected booking",
+    });
+  }
+
+  booking.status = "canceled";
+  await booking.save();
+
+  setImmediate(() => {
+    try {
+      bus.emit(EVENTS.BOOKING_CANCELED, {
+        bookingId: booking._id.toString(),
+        refundPercent: 100,
+      });
+    } catch (err) {
+      console.error("Error emitting BOOKING_CANCELED:", err);
+    }
+  });
+
+  return {
+    ...booking.toObject(),
+    payment: paymentInfo,
+  };
+}
 
 /**
  * Complete a booking (captures payment)
@@ -273,19 +382,15 @@ export async function cancelBooking(bookingId) {
 
   const now = new Date();
   const pct = refundPercent(now, booking.start);
-  let refunded = null;
 
-  if (pct > 0) {
-    const amount = Math.round((booking.payment.amount * pct) / 100);
-    const out = await refund({
-      provider: booking.payment.provider,
-      providerRef: booking.payment.providerRef,
-      amountCents: amount,
+  let paymentInfo = null;
+
+  if (pct > 0 && booking.paymentId) {
+    paymentInfo = await refundPayment({
+      paymentId: booking.paymentId,
+      percent: pct,
+      reason: "User canceled booking",
     });
-    refunded = out.status;
-    if (out.status === "succeeded" || out.status === "refunded") {
-      booking.payment.status = "refunded";
-    }
   }
 
   booking.status = "canceled";
@@ -298,7 +403,10 @@ export async function cancelBooking(bookingId) {
     })
   );
 
-  return { ...booking.toObject(), refund: { percent: pct, status: refunded } };
+  return {
+    ...booking.toObject(),
+    payment: paymentInfo,
+  };
 }
 
 /**

@@ -25,6 +25,11 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   EMAIL_FROM: z.string().default("Ektaa <no-reply@example.com>"),
+
+  // --- Stripe ---
+  STRIPE_SECRET_KEY: z.string().min(1),
+  PLATFORM_FEE_PERCENT: z.coerce.number().default(5),
+  COUNSELOR_COMMISSION_PERCENT: z.coerce.number().default(20),
   // --- Google Meet via Calendar API ---
   GOOGLE_SA_EMAIL: z.string().optional(),
   GOOGLE_SA_PRIVATE_KEY: z.string().optional(),

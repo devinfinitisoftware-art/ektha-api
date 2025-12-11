@@ -1,4 +1,3 @@
-// models/Availability.js - FIXED
 import mongoose from 'mongoose';
 const { Schema } = mongoose;
 

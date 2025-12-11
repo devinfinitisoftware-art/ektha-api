@@ -8,6 +8,8 @@ import {
   completeBooking,
   cancelBooking,
   recreateBookingMeet,
+  approveBooking, 
+  rejectBooking,
 } from "../services/bookings.service.js";
 import { logger } from "../utils/logger.js";
 
@@ -66,6 +68,22 @@ export async function getById(req, res) {
   const b = await Booking.findById(req.params.id).lean();
   if (!b) return res.status(404).json({ error: "NOT_FOUND" });
   res.json(b);
+}
+
+export async function approve(req, res) {
+  const out = await approveBooking({
+    bookingId: req.params.id,
+    user: req.user,
+  });
+  res.json(out);
+}
+
+export async function reject(req, res) {
+  const out = await rejectBooking({
+    bookingId: req.params.id,
+    user: req.user,
+  });
+  res.json(out);
 }
 
 /**

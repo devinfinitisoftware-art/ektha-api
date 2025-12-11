@@ -20,7 +20,8 @@ export const createBookingSchema = z.object({
     serviceId: z.string().optional(),
     start: z.string().datetime(),
     end: z.string().datetime(),
-    timezone: z.string().default('UTC')
+    timezone: z.string().default('UTC'),
+    paymentMethodId: z.string().optional(),
   })
 });
 
