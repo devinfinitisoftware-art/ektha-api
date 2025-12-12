@@ -40,11 +40,11 @@ export async function listMyBookings(userId, role) {
       "firstName lastName fullName avatarUrl hourlyRate ratingAvg ratingCount subjects degree bio"
     )
     .populate("studentId", "firstName lastName fullName email")
-    .select("start end status payment meetingJoinUrl createdAt")
     .sort({ start: -1 })
     .limit(100)
     .lean();
 }
+
 
 /**
  * Create a booking:

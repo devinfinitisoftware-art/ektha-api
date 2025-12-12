@@ -170,6 +170,7 @@ export async function listBookingDocs({ user, bookingId }) {
       contentType: 1,
       sizeBytes: 1,
       shared: 1,
+      feedback: 1,
       createdAt: 1,
     })
     .sort({ createdAt: -1 })
@@ -396,4 +397,97 @@ export async function listMyDocuments({ userId, page = 1, limit = 20 }) {
   ]);
   return { items, total, page, limit };
 }
+
+
+
+
+// new
+/** Counselor uploads a new document to share with student */
+export async function uploadCounselorDocBuffer({
+  user,
+  bookingId,
+  buffer,
+  originalName,
+  contentType,
+}) {
+  const b = await getBooking(bookingId);
+  assertCounselor(user, b);
+
+  const ext = path.extname(originalName || "").replace(".", "");
+  const { buffer: outBuf, contentType: outCT } = await compressIfImage(buffer, contentType);
+
+  const key = `counselor-docs/${user._id}/${bookingId}/${Date.now()}-${Math.random()
+    .toString(36)
+    .substring(7)}.${ext}`;
+
+  const uploaded = await putBuffer({
+    key,
+    body: outBuf,
+    contentType: outCT || contentType || "application/octet-stream",
+    metadata: {
+      uploaded_by: user._id.toString(),
+      booking_id: bookingId.toString(),
+      original: originalName || "",
+      role: "counselor",
+    },
+  });
+
+  // Create document record
+  const doc = new Document({
+    title: originalName,
+    mimeType: outCT || contentType,
+    sizeBytes: outBuf.length,
+    s3Key: uploaded.key,
+    ownerId: user._id,
+    uploadedBy: user._id,
+    uploadedByRole: "counselor",
+    shared: {
+      sharedAt: new Date(),
+      counselorId: user._id,
+      studentId: b.studentId,
+      bookingId,
+    },
+  });
+
+  await doc.save();
+  return doc;
+}
+
+/** Counselor shares a Google Drive link directly */
+export async function shareCounselorDriveDocument({
+  user,
+  bookingId,
+  url,
+  title,
+}) {
+  const b = await getBooking(bookingId);
+  assertCounselor(user, b);
+
+  // Normalize Google Drive URL
+  const norm = normalizeDriveUrl(url);
+
+  // Create document record
+  const doc = new Document({
+    title: title || "Google Drive Document",
+    url: norm.url,
+    source: norm.source,
+    fileId: norm.fileId,
+    ownerId: user._id,
+    uploadedBy: user._id,
+    uploadedByRole: "counselor",
+    shared: {
+      sharedAt: new Date(),
+      counselorId: user._id,
+      studentId: b.studentId,
+      bookingId,
+    },
+  });
+
+  await doc.save();
+  return doc;
+}
+
+
+
+
 

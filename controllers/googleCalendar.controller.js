@@ -52,6 +52,7 @@ export async function getCalendarConnectUrl(req, res) {
       prompt: "consent",
       scope: SCOPES,
       state,
+      redirect_uri: env.GOOGLE_OAUTH_REDIRECT_URI, 
     });
 
     return res.json({ url });

@@ -1,3 +1,5 @@
+import { Booking } from "../models/Booking.js";
+import { Document } from "../models/Document.js";
 import {
   shareDocument,
   listBookingDocs,
@@ -107,3 +109,40 @@ export async function uploadFeedbackArtifact(req, res) {
   });
   res.status(201).json(out);
 }
+
+
+// new apis
+export async function listDocsSharedByStudents(req, res) {
+  const counselorId = req.user._id;
+
+  const docs = await Document.find({
+    "shared.counselorId": counselorId,
+  })
+    .populate("ownerId", "firstName lastName fullName avatarUrl")
+    .sort({ updatedAt: -1 });
+
+  res.json({ items: docs });
+}
+
+// GET all documents shared by counselors
+export async function listDocsSharedByCounselors(req, res) {
+  const studentId = req.user._id;
+
+  const bookings = await Booking.find({ studentId })
+    .select("_id")
+    .lean();
+
+  const bookingIds = bookings.map(b => b._id);
+
+  const docs = await Document.find({
+    "shared.bookingId": { $in: bookingIds },
+    "shared.revokedAt": null,
+  })
+    .populate("ownerId", "firstName lastName fullName avatarUrl")
+    .sort({ updatedAt: -1 });
+
+  res.json({ items: docs });
+}
+
+
+

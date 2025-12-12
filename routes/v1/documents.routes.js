@@ -19,6 +19,9 @@ import {
   uploadBookingDoc,
   presignBookingDoc,
   uploadFeedbackArtifact,
+  listDocsSharedByStudents,
+  listDocsSharedByCounselors,
+
 } from "../../controllers/documents.controller.js";
 
 import { uploadSingle } from "../../middleware/upload.multer.js";
@@ -81,5 +84,11 @@ router.post(
   validate(unshareSchema),
   postUnshare
 );
+
+
+router.get("/documents-shared-by-students", requireAuth, listDocsSharedByStudents);
+router.get("/documents-shared-by-counselors", requireAuth, listDocsSharedByCounselors);
+
+
 
 export default router;
