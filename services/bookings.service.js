@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars */
 /* eslint-disable no-undef */
 import { Booking } from "../models/Booking.js";
 import { Availability } from "../models/Availability.js";
@@ -11,6 +12,8 @@ import { refundPercent } from "../utils/policy.js";
 import { createMeetEventForCounselor } from "../services/meet.service.js";
 import { User } from "../models/User.js";
 import { bus, EVENTS } from "../utils/events.js";
+import { initializeChatOnBookingApproval } from "./chat.service.js";
+import { getIO } from "../socket.js";
 
 /**
  * Return overlapping bookings for a counselor in [startISO, endISO)
@@ -232,6 +235,15 @@ export async function approveBooking({ bookingId, user }) {
   booking.status = "confirmed";
   await booking.save();
 
+  setImmediate(async () => {
+    try {
+      await initializeChatOnBookingApproval(booking._id);
+    } catch (err) {
+      console.error("Failed to initialize chat:", err);
+      // Don't fail the booking approval if chat init fails
+    }
+  });
+
   let meeting = null;
 
   // ---- Create Google Meet DIRECTLY (sync, before response) ----
@@ -329,16 +341,28 @@ export async function rejectBooking({ bookingId, user }) {
   booking.status = "canceled";
   await booking.save();
 
-  setImmediate(() => {
+  const conversation = await initializeChatOnBookingApproval(booking._id);
+
+  // Notify users via Socket.IO if they're online
+  if (conversation) {
     try {
-      bus.emit(EVENTS.BOOKING_CANCELED, {
+      const io = getIO();
+      
+      io.emitToUser(booking.studentId.toString(), "conversation_created", {
+        conversation,
         bookingId: booking._id.toString(),
-        refundPercent: 100,
       });
-    } catch (err) {
-      console.error("Error emitting BOOKING_CANCELED:", err);
+      
+      io.emitToUser(booking.counselorId.toString(), "conversation_created", {
+        conversation,
+        bookingId: booking._id.toString(),
+      });
+      
+      logger.info(`Chat initialized for booking ${booking._id}`);
+    } catch (error) {
+      logger.error({ error }, "Failed to emit conversation created event");
     }
-  });
+  }
 
   return {
     ...booking.toObject(),

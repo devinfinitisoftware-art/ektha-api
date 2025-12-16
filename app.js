@@ -1,43 +1,36 @@
+// app.js
 import 'dotenv/config';
 import express from 'express';
-import helmet from 'helmet';
 import cors from 'cors';
-import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
 import crypto from 'node:crypto';
 import 'express-async-errors';
 
-
 import './db/mongoose.js';
-import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
 import apiRouter from './routes/index.js';
 import { errorHandler } from './middleware/error.js';
 import './subscribers/notifications.subscriber.js';
 
-
 const app = express();
 app.set('trust proxy', 1);
-// app.use(helmet());
-const allowedOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
 
-// Allow only configure   dsafdfd frontends while keeping non-browser tools (no origin) working
+// Allow all origins for now (adjust as needed)
 app.use(
   cors({
     origin: "*",          
     credentials: false,
   })
 );
-// app.use(compression());
-// remove limit or set higher if needed by talha
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
 app.use(
   pinoHttp({
     logger,
-    autoLogging: { ignorePaths: ['/health'] },
+    autoLogging: { ignorePaths: ['/health', '/socket.io'] },
     genReqId: (req) => req.headers['x-request-id'] || crypto.randomUUID(),
     serializers: {
       req(req) {
@@ -78,19 +71,18 @@ app.use(
   })
 );
 
-// Expose request id to clients forvvvv easier correlation
+// Expose request id to clients
 app.use((req, res, next) => {
   if (req.id) res.setHeader('x-request-id', req.id);
   next();
 });
 
 app.get("/", (req, res) => {
-  res.json({ message: "Ektha API running 🚀" });
+  res.json({ message: "Ektha API running" });
 });
 
 app.get('/health', (_req, res) => res.json({ ok: true }));
 app.use('/api', apiRouter);
 app.use(errorHandler);
-
 
 export default app;
