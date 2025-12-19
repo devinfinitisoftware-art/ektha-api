@@ -67,7 +67,7 @@ export function setupSocketIO(server) {
     const userId = socket.user._id;
     const userRole = socket.user.role;
     
-    logger.info(`✅ User connected: ${userId} (${userRole}) - socket: ${socket.id}`);
+    logger.info(`User connected: ${userId} (${userRole}) - socket: ${socket.id}`);
     
     connectedUsers.set(userId, socket.id);
     socket.join(`user:${userId}`);
@@ -96,7 +96,7 @@ export function setupSocketIO(server) {
         userRooms.get(userId).add(roomName);
       }
       
-      logger.info(`👥 User ${userId} joined conversation: ${conversationId}`);
+      logger.info(`User ${userId} joined conversation: ${conversationId}`);
       socket.emit("joined_conversation", { conversationId });
     });
 
@@ -137,7 +137,7 @@ export function setupSocketIO(server) {
           return;
         }
 
-        logger.info(`💬 Message from ${userId} to ${receiverId}: ${trimmedContent.substring(0, 50)}...`);
+        logger.info(`Message from ${userId} to ${receiverId}: ${trimmedContent.substring(0, 50)}...`);
         
         const result = await sendMessage({
           senderId: userId,
@@ -171,16 +171,14 @@ export function setupSocketIO(server) {
           conversation: result.conversation,
         });
 
-        // 🔥 FIX 1: ALWAYS emit to conversation room
         io.to(`conversation:${conversationId}`).emit("new_message", {
           message: messageData,
           conversation: result.conversation,
           from: userId,
         });
 
-        logger.info(`📢 Broadcasted to conversation:${conversationId}`);
+        logger.info(`Broadcasted to conversation:${conversationId}`);
 
-        // 🔥 FIX 2: ALWAYS send to receiver as well
         const receiverSocketId = connectedUsers.get(receiverId);
         if (receiverSocketId) {
           io.to(receiverSocketId).emit("new_message", {
@@ -189,12 +187,12 @@ export function setupSocketIO(server) {
             from: userId,
           });
           
-          logger.info(`📨 Direct message to receiver ${receiverId}`);
+          logger.info(`Direct message to receiver ${receiverId}`);
         } else {
           logger.info(`Receiver ${receiverId} is offline`);
         }
 
-        logger.info(`✅ Message sent successfully from ${userId} to ${receiverId}`);
+        logger.info(`Message sent successfully from ${userId} to ${receiverId}`);
       } catch (error) {
         logger.error({ error, userId }, "Send message error");
         const errorResponse = {
@@ -275,7 +273,7 @@ export function setupSocketIO(server) {
     });
 
     socket.on("disconnect", (reason) => {
-      logger.info(`❌ User disconnected: ${userId} (${userRole}) - reason: ${reason}`);
+      logger.info(`User disconnected: ${userId} (${userRole}) - reason: ${reason}`);
       
       connectedUsers.delete(userId);
       userRooms.delete(userId);
@@ -297,7 +295,7 @@ export function setupSocketIO(server) {
     
     io.emit("user_status", statusEvent);
     
-    logger.info(`👤 User ${userId} is now ${isOnline ? 'online' : 'offline'}`);
+    logger.info(`User ${userId} is now ${isOnline ? 'online' : 'offline'}`);
   }
 
   io.getOnlineUsers = () => {

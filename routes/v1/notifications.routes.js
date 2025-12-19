@@ -4,7 +4,8 @@ import {
   getMyNotifications,
   markMyNotificationRead,
   markAllMyNotificationsRead,
-  getUnreadNotificationCount
+  getUnreadNotificationCount,
+  sendContactEmail
 } from "../../controllers/notifications.controller.js";
 
 const router = Router();
@@ -20,5 +21,8 @@ router.patch("/read-all", requireAuth, markAllMyNotificationsRead);
 
 // Get count of unread notifications
 router.get("/unread-count", requireAuth, getUnreadNotificationCount);
+
+// Send contact email
+router.post("/contact", sendContactEmail);
 
 export default router;
