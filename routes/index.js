@@ -14,8 +14,9 @@ import uploadsRoutes from "./v1/uploads.routes.js";
 import googleCalendarRouter from "./v1/google.routes.js";
 import notificationsRouter from "./v1/notifications.routes.js";
 import paymentsRoutes from "./v1/payments.routes.js";
-import ChatRoutes from "./v1/chat.routes.js"
-
+import ChatRoutes from "./v1/chat.routes.js";
+import adminBlogsRoutes from "./v1/admin.blogs.routes.js";
+import blogRoutes from "./v1/blogs.routes.js";
 
 const router = Router();
 router.use("/v1/auth", authRoutes);
@@ -34,5 +35,7 @@ router.use("/v1/google", googleCalendarRouter);
 router.use("/v1/notifications", notificationsRouter);
 router.use("/v1/payments", paymentsRoutes);
 router.use("/v1/chat", ChatRoutes);
+router.use("/v1/blogs", blogRoutes);
+router.use("/v1/admin/blogs", adminBlogsRoutes);
 
 export default router;
