@@ -1,6 +1,7 @@
 /* eslint-disable no-unused-vars */
 /* eslint-disable no-undef */
 import { Booking } from "../models/Booking.js";
+import { Payment } from "../models/Payment.js";
 import { Availability } from "../models/Availability.js";
 import { Service } from "../models/Service.js";
 import {
@@ -378,22 +379,40 @@ export async function completeBooking(bookingId) {
   if (!booking) throw { status: 404, code: "NOT_FOUND" };
   if (booking.status !== "confirmed") throw { status: 400, code: "BAD_STATE" };
 
-  const cap = await capture({
-    provider: booking.payment.provider,
-    providerRef: booking.payment.providerRef,
-  });
+  if (!booking.paymentId) {
+    throw {
+      status: 400,
+      code: "BAD_STATE",
+      message: "Booking has no payment attached",
+    };
+  }
 
-  booking.payment.status =
-    cap.status === "succeeded" ? "succeeded" : booking.payment.status;
+  const payment = await Payment.findById(booking.paymentId);
+  if (!payment) {
+    throw { status: 404, code: "PAYMENT_NOT_FOUND" };
+  }
+
+  if (payment.status !== "paid") {
+    payment.status = "paid";
+    payment.providerStatus = payment.providerStatus || "succeeded";
+    await payment.save();
+  }
+
   booking.status = "completed";
 
   await booking.save();
 
   queueMicrotask(() =>
-    bus.emit(EVENTS.PAYMENT_CAPTURED, { bookingId: booking._id.toString() })
+    bus.emit(EVENTS.PAYMENT_CAPTURED, {
+      bookingId: booking._id.toString(),
+      paymentId: payment._id.toString(),
+    })
   );
 
-  return booking.toObject();
+  return {
+    ...booking.toObject(),
+    payment: payment.toObject(),
+  };
 }
 
 /**
