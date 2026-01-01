@@ -533,3 +533,201 @@ export async function recreateBookingMeet({ bookingId, currentUser }) {
     meeting: meet,
   };
 }
+
+
+
+/**
+ * Create INSTANT booking:
+ * - Validates time + overlap
+ * - Computes price and creates escrow intent (requires_capture)
+ * - Commits booking as CONFIRMED (no counselor approval)
+ * - Tries to create Google Meet (best effort)
+ * - Triggers notifications/chat (best effort)
+ */
+export async function createInstantBooking({
+  studentId,
+  counselorId,
+  serviceId, // Optional
+  start,
+  end,
+  timezone,
+  paymentMethodId,
+  currentUser, //  pass req.user from controller (student)
+}) {
+  // --- Validate times
+  const startDt = new Date(start);
+  const endDt = new Date(end);
+  if (
+    !(startDt instanceof Date && !isNaN(startDt)) ||
+    !(endDt instanceof Date && !isNaN(endDt))
+  ) {
+    throw { status: 400, code: "BAD_REQUEST", message: "Invalid dates" };
+  }
+  if (endDt <= startDt) {
+    throw { status: 400, code: "BAD_REQUEST", message: "Invalid time range" };
+  }
+
+  // --- Prevent overlap
+  const overlaps = await findOverlaps(counselorId, start, end);
+  if (overlaps.length) {
+    throw {
+      status: 409,
+      code: "TIME_UNAVAILABLE",
+      message: "Selected slot is unavailable",
+    };
+  }
+
+  // --- Get counselor hourly rate
+  const counselor = await User.findById(counselorId)
+    .select("hourlyRate") // (optional: add instantBookingEnabled here)
+    .lean();
+
+  if (!counselor) {
+    throw { status: 404, code: "NOT_FOUND", message: "Counselor not found" };
+  }
+
+  if (!counselor.hourlyRate || counselor.hourlyRate <= 0) {
+    throw {
+      status: 400,
+      code: "BAD_REQUEST",
+      message: "Counselor has not set their hourly rate",
+    };
+  }
+
+  // --- Validate service belongs to counselor (if provided)
+  let actualServiceId = serviceId;
+  if (serviceId) {
+    const svc = await Service.findById(serviceId).select("counselorId").lean();
+    if (!svc) {
+      throw { status: 404, code: "NOT_FOUND", message: "Service not found" };
+    }
+    if (String(svc.counselorId) !== String(counselorId)) {
+      throw {
+        status: 400,
+        code: "BAD_REQUEST",
+        message: "Service not owned by counselor",
+      };
+    }
+  }
+
+  const durationMin = Math.max(15, Math.round((endDt - startDt) / 60000));
+  const hours = durationMin / 60;
+  const basePriceUSD = counselor.hourlyRate * hours;
+  const baseAmountCents = Math.max(100, Math.round(basePriceUSD * 100));
+
+  if (!paymentMethodId) {
+    throw {
+      status: 400,
+      code: "BAD_REQUEST",
+      message: "paymentMethodId is required",
+    };
+  }
+
+  // --- Charge student & create Payment doc (auth / requires_capture)
+  let payment;
+  try {
+    const result = await createBookingPayment({
+      studentId,
+      counselorId,
+      serviceId: actualServiceId,
+      baseAmountCents,
+      paymentMethodId,
+      metadata: {
+        start: startDt.toISOString(),
+        end: endDt.toISOString(),
+        mode: "instant",
+      },
+    });
+    payment = result.payment;
+  } catch (err) {
+    throw {
+      status: err.statusCode || 402,
+      code: err.code || "PAYMENT_FAILED",
+      message:
+        err.message ||
+        "Payment failed. Please try again with a different payment method.",
+    };
+  }
+
+  const av = await Availability.findOne({ counselorId }).lean();
+
+  // --- Create booking as CONFIRMED immediately
+  const booking = await Booking.create({
+    studentId,
+    counselorId,
+    serviceId: actualServiceId,
+    start: startDt,
+    end: endDt,
+    timezone,
+    status: "confirmed", // ✅ instant confirm
+    paymentId: payment._id,
+  });
+
+  await attachPaymentToBooking(payment._id, booking._id);
+
+  // --- Best-effort: initialize chat
+  setImmediate(async () => {
+    try {
+      await initializeChatOnBookingApproval(booking._id);
+    } catch (err) {
+      console.error("Failed to initialize chat (instant):", err);
+    }
+  });
+
+  // --- Best-effort: create meet (DON'T fail booking if calendar not connected)
+  let meeting = null;
+  try {
+    const result = await recreateBookingMeet({
+      bookingId: booking._id.toString(),
+      currentUser: currentUser || { _id: studentId, role: "student" }, // student is allowed
+    });
+    meeting = result.meeting;
+  } catch (err) {
+    if (err?.code === "COUNSELOR_CALENDAR_NOT_CONNECTED") {
+      console.warn(
+        "Counselor calendar not connected; skipping Meet creation (instant)",
+        { bookingId: booking._id.toString(), counselorId: String(counselorId) }
+      );
+    } else {
+      console.error("Meet creation error in createInstantBooking:", {
+        bookingId: booking._id.toString(),
+        message: err?.message,
+        code: err?.code,
+        status: err?.status,
+      });
+    }
+  }
+
+  // --- Best-effort: emit events
+  const bookingIdStr = booking._id.toString();
+  const counselorIdStr = booking.counselorId.toString();
+  const startISO = booking.start.toISOString();
+  const meetingCopy = meeting;
+
+  setImmediate(() => {
+    try {
+      bus.emit(EVENTS.BOOKING_CONFIRMED, { bookingId: bookingIdStr });
+
+      if (meetingCopy?.join_url) {
+        bus.emit(EVENTS.MEETING_CREATED, {
+          bookingId: bookingIdStr,
+          counselorId: counselorIdStr,
+          joinUrl: meetingCopy.join_url,
+          startTime: startISO,
+        });
+      }
+    } catch (err) {
+      console.error("Error emitting booking events (instant):", err);
+    }
+  });
+
+  // reload (so meeting fields show if updated)
+  const fresh = await Booking.findById(booking._id).lean();
+
+  return {
+    booking: fresh,
+    paymentId: payment._id,
+    availability: av || null,
+    meeting: meetingCopy || null,
+  };
+}

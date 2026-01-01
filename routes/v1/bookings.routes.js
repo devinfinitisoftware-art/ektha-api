@@ -11,13 +11,14 @@ import {
 import {
   searchSlots,
   create,
+  createInstant,
   myBookings,
   complete,
   cancel,
   getById,
   recreateGoogleMeet,
-   approve,    
-  reject,     
+  approve,
+  reject,
 } from "../../controllers/bookings.controller.js";
 
 const router = Router();
@@ -38,6 +39,8 @@ router.post(
   validate(createBookingSchema),
   create
 );
+
+router.post("/instant", requireAuth, requireRole("student"), createInstant);
 
 // Counselor approves a pending booking
 router.post(

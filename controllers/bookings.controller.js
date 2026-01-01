@@ -4,11 +4,12 @@ import { isOverlap } from "../utils/overlap.js";
 import { generateSlots } from "../services/availability.service.js";
 import {
   createBooking,
+  createInstantBooking,
   listMyBookings,
   completeBooking,
   cancelBooking,
   recreateBookingMeet,
-  approveBooking, 
+  approveBooking,
   rejectBooking,
 } from "../services/bookings.service.js";
 import { logger } from "../utils/logger.js";
@@ -45,6 +46,19 @@ export async function create(req, res) {
   if (req.user.role !== "student")
     return res.status(403).json({ error: "FORBIDDEN" });
   const out = await createBooking({ studentId: req.user._id, ...req.body });
+  res.status(201).json(out);
+}
+
+export async function createInstant(req, res) {
+  if (req.user.role !== "student")
+    return res.status(403).json({ error: "FORBIDDEN" });
+
+  const out = await createInstantBooking({
+    studentId: req.user._id,
+    currentUser: req.user, 
+    ...req.body,
+  });
+
   res.status(201).json(out);
 }
 
