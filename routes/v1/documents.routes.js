@@ -21,6 +21,7 @@ import {
   uploadFeedbackArtifact,
   listDocsSharedByStudents,
   listDocsSharedByCounselors,
+  getStudentDocumentAnalytics
 
 } from "../../controllers/documents.controller.js";
 
@@ -89,6 +90,6 @@ router.post(
 router.get("/documents-shared-by-students", requireAuth, listDocsSharedByStudents);
 router.get("/documents-shared-by-counselors", requireAuth, listDocsSharedByCounselors);
 
-
+router.get('/document-requests', requireAuth, getStudentDocumentAnalytics);
 
 export default router;

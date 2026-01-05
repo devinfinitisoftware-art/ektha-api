@@ -277,6 +277,10 @@ export async function listCounselorReviews({
         studentId: 1,
         serviceId: 1,
       })
+       .populate({
+        path: "studentId",        
+        select: "fullName avatarUrl email",
+      })
       .lean(),
     Review.countDocuments({ counselorId }),
     User.findById(counselorId).select({ ratingAvg: 1, ratingCount: 1 }).lean(),

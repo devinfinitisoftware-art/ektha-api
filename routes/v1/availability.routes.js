@@ -29,7 +29,7 @@ router.get(
 // Public (authed) read: retrieve counselor availability (for building calendar UI)
 router.get(
   "/counselor/:id",
-  requireAuth,
+  // requireAuth,
   getForCounselor
 );
 

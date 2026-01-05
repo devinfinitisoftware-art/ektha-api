@@ -19,6 +19,11 @@ import {
   recreateGoogleMeet,
   approve,
   reject,
+  getPendingApprovals,
+  getUpcomingSessions,
+  getAppointmentStats,
+  getTopCounselors,
+  getSessionStatus
 } from "../../controllers/bookings.controller.js";
 
 const router = Router();
@@ -95,4 +100,36 @@ router.post(
   recreateGoogleMeet
 );
 
+// Get appointment stats
+router.get(
+  "/stats/appointments",
+  requireAuth,
+  getAppointmentStats
+);
+
+// Get upcoming sessions
+router.get(
+  "/stats/upcoming-sessions",
+  requireAuth,
+  getUpcomingSessions
+);
+
+// Get pending approvals 
+router.get(
+  "/stats/pending-approvals",
+  requireAuth,
+  getPendingApprovals
+);
+
+router.get(
+  "/explore-counselors",
+  requireAuth,
+  getTopCounselors
+)
+
+router.get(
+  "/get-session-status",
+  requireAuth,
+  getSessionStatus
+)
 export default router;
