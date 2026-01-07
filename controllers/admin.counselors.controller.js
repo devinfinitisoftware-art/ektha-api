@@ -2,6 +2,7 @@
 /* eslint-disable no-unused-vars */
 import { User } from "../models/User.js";
 import { buildPagination } from "../utils/paginate.js";
+import { Booking } from "../models/Booking.js";
 
 /** GET /v1/admin/counselors */
 export async function adminListCounselors(req, res) {
@@ -272,3 +273,50 @@ export async function adminPendingCounselorApprovals(req, res) {
     res.status(500).json({ error: "INTERNAL_SERVER_ERROR" });
   }
 }
+
+/**
+ * @route   GET /api/dashboard/stats
+ * @desc    Get dashboard statistics
+ */
+export const getAdminDashboardStats = async (req, res) => {
+  try {
+    // Get total users count
+    const totalUsers = await User.countDocuments();
+
+    // Get pending approvals count (counselors with verification status = 'pending')
+    const pendingApprovals = await User.countDocuments({
+      role: 'counselor',
+      'verification.status': 'pending'
+    });
+
+    // Get sessions this month count (confirmed/completed bookings in current month)
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+
+    const sessionsThisMonth = await Booking.countDocuments({
+      start: { $gte: startOfMonth, $lte: endOfMonth },
+      status: { $in: ['completed'] }
+    });
+
+    // Return the stats - disputes remain 0 for now
+    const stats = {
+      totalUsers,
+      pendingApprovals,
+      sessionsThisMonth,
+      disputes: 0 // Will be implemented later
+    };
+
+    res.status(200).json({
+      success: true,
+      data: stats
+    });
+  } catch (error) {
+    console.error('Error fetching dashboard stats:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch dashboard statistics',
+      error: error.message
+    });
+  }
+};

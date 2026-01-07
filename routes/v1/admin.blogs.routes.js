@@ -23,7 +23,7 @@ router.get(
   "/",
   requireAuth,
   requireRole("admin"),
-  validate(adminListBlogsSchema),
+  // validate(adminListBlogsSchema),
   adminListBlogs
 );
 
@@ -33,7 +33,7 @@ router.post(
   requireAuth,
   requireRole("admin"),
   uploadSingle,
-  validate(createBlogSchema),
+  // validate(createBlogSchema),
   adminCreateBlog
 );
 
@@ -43,7 +43,7 @@ router.patch(
   requireAuth,
   requireRole("admin"),
   uploadSingle,
-  validate(updateBlogSchema),
+  // validate(updateBlogSchema),
   adminUpdateBlog
 );
 
@@ -52,7 +52,7 @@ router.delete(
   "/:id",
   requireAuth,
   requireRole("admin"),
-  validate(idParamSchema),
+  // validate(idParamSchema),
   adminDeleteBlog
 );
 

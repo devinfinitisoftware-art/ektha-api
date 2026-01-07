@@ -12,7 +12,8 @@ import {
   adminVerifyCounselor,
   adminGetCounselor,
   adminCounselorStatistics,
-  adminPendingCounselorApprovals
+  adminPendingCounselorApprovals,
+  getAdminDashboardStats
 } from "../../controllers/admin.counselors.controller.js";
 
 const router = Router();
@@ -54,6 +55,13 @@ router.get(
   requireAuth,
   requireRole("admin"),
   adminPendingCounselorApprovals
+);
+
+router.get(
+  "/dashboard/stats",
+  requireAuth,
+  requireRole("admin"),
+  getAdminDashboardStats
 );
 
 export default router;
