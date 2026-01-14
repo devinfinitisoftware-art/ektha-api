@@ -23,7 +23,8 @@ import {
   getUpcomingSessions,
   getAppointmentStats,
   getTopCounselors,
-  getSessionStatus
+  getSessionStatus,
+  getQuickStats
 } from "../../controllers/bookings.controller.js";
 
 const router = Router();
@@ -132,4 +133,10 @@ router.get(
   requireAuth,
   getSessionStatus
 )
+router.get(
+  "/quick-stats",
+  requireAuth,
+  getQuickStats
+)
+
 export default router;

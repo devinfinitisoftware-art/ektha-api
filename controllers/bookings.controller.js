@@ -14,6 +14,7 @@ import {
   rejectBooking,
 } from "../services/bookings.service.js";
 import { logger } from "../utils/logger.js";
+import { Message } from "../models/Message.js";
 
 export async function searchSlots(req, res) {
   const { counselorId, from, to, slotSizeMin } = req.body;
@@ -695,6 +696,101 @@ export async function getSessionStatus(req, res) {
       success: false,
       error: "Failed to fetch session status",
       details: process.env.NODE_ENV === "development" ? error.message : undefined
+    });
+  }
+}
+
+// for main dashboard pages for student and counselor
+export async function getQuickStats(req, res) {
+  try {
+    const userId = req.user._id;
+    const role = req.user.role;
+    const now = new Date();
+
+    // Determine base filter for appointments
+    const appointmentBaseFilter = role === "counselor"
+      ? { counselorId: userId }
+      : { studentId: userId };
+
+    /* 🔹 Fetch data in parallel */
+    const [
+      upcomingAppointments, 
+      unreadMessagesCount
+    ] = await Promise.all([
+      // Get ALL upcoming appointments
+      Booking.find({
+        ...appointmentBaseFilter,
+        status: "confirmed",
+        start: { $gt: now }
+      })
+      .sort({ start: 1 })
+      .populate(
+        role === "counselor" ? "studentId" : "counselorId",
+        "firstName lastName fullName avatarUrl"
+      )
+      .select("start end status")
+      .lean(),
+
+      // Get count of unread messages
+      Message.countDocuments({
+        receiverId: userId,
+        read: false
+      })
+    ]);
+
+    /* 🔹 Get next appointment (first one) */
+    const nextAppointment = upcomingAppointments.length > 0 ? upcomingAppointments[0] : null;
+
+    /* 🔹 Format next appointment if exists */
+    let formattedNextAppointment = null;
+    if (nextAppointment) {
+      const startTime = new Date(nextAppointment.start);
+      const person = role === "counselor"
+        ? nextAppointment.studentId
+        : nextAppointment.counselorId;
+
+      formattedNextAppointment = {
+        id: nextAppointment._id,
+        startTime: nextAppointment.start,
+        timeDisplay: startTime.toLocaleTimeString("en-US", {
+          hour: "numeric",
+          minute: "2-digit",
+          hour12: true
+        }),
+        dateDisplay: startTime.toLocaleDateString("en-US", {
+          weekday: "long",
+          month: "long",
+          day: "numeric"
+        }),
+        status: nextAppointment.status,
+        isToday: startTime.toDateString() === now.toDateString(),
+        
+        person: {
+          id: person?._id,
+          name: person?.fullName || 
+               `${person?.firstName || ""} ${person?.lastName || ""}`.trim(),
+          avatar: person?.avatarUrl
+        }
+      };
+    }
+
+    /* 🔹 FINAL RESPONSE */
+    return res.json({
+      success: true,
+      data: {
+        nextAppointment: formattedNextAppointment,
+        totalUpcoming: upcomingAppointments.length, // Total count
+        unreadMessages: unreadMessagesCount,
+        hasUnreadMessages: unreadMessagesCount > 0,
+        hasUpcomingAppointment: upcomingAppointments.length > 0
+      }
+    });
+
+  } catch (error) {
+    console.error("Error getting quick stats:", error);
+    return res.status(500).json({
+      success: false,
+      error: "Failed to fetch statistics"
     });
   }
 }
